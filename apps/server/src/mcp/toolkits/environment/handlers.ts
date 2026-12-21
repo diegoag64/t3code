@@ -14,7 +14,6 @@ import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
-import * as ThreadTitles from "../../../orchestration-v2/ThreadTitleRegenerationService.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
@@ -388,16 +387,6 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       return yield* scope.thread === undefined
         ? update
         : executor.withLock(scope.thread.threadId, update);
-    }),
-  ),
-  t3_prompt_titles: McpToolAccess.writesEnvironment(({ action, previewId }) =>
-    Effect.gen(function* () {
-      yield* access;
-      const { backfill } = yield* ThreadTitles.ThreadTitleRegenerationService;
-      return yield* backfill.control({
-        action,
-        ...(previewId === undefined ? {} : { previewId }),
-      });
     }),
   ),
 });

@@ -6,7 +6,7 @@ Sending a prompt scrolls to it, opens it, and collapses earlier prompts. Steers 
 
 T3 Code uses your project’s text generation model to create a short title for each prompt. While the title is being generated or if the model is unavailable, a short excerpt serves as the title. Opening past conversations doesn’t generate new titles.
 
-To add missing titles to older prompts, open **Settings → Threads → Text generation → Generate missing prompt titles** on a supported server. Select **Preview** to see how many prompts would be sent to the configured text generation model. The scan skips settled, snoozed, and archived threads. Select **Generate titles** to start. You can close Settings while the server works. Pausing lets the current request finish. Cancelling leaves completed titles in place. After a server restart, preview again to pick up the remaining prompts. You can also ask an agent with full access to generate missing titles.
+To add missing titles to older prompts, open **Settings → Threads → Text generation → Generate missing prompt titles** on a supported server. Select **Preview** to see how many prompts would be sent to the configured text generation model. The scan skips settled, snoozed, and archived threads. Select **Generate titles** to start. You can close Settings while the server works. Pausing lets the current request finish. Cancelling leaves completed titles in place. After a server restart, preview again to pick up the remaining prompts.
 
 The summary shows the turn’s status and, when available, its duration, models, command count, and subagent count. A **+** after a count means some activity is still unloaded.
 
