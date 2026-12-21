@@ -15,6 +15,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useSyncLayout } from "@legendapp/list/react";
 import { Link } from "@tanstack/react-router";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
+import type { ActivityScreenshot } from "@t3tools/client-runtime/work-log/prompt-turns";
 import {
   resolveViewedImageAsset,
   resolveWorkEntryToolPresentation,
@@ -75,7 +76,6 @@ import {
   TimelineRowCtx,
   TimelineRowActivityCtx,
   WorkGroupViewCtx,
-  type TimelineRow,
   type TimelineWorkEntry,
 } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, TimelineRowTimestamp } from "./TimelineRowParts";
@@ -376,16 +376,27 @@ export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEn
   );
 });
 
-export function ViewedImagesTimelineRow({
-  row,
-}: {
-  row: Extract<TimelineRow, { kind: "viewed-images" }>;
-}) {
+export function ViewedImages({ images }: { images: readonly ActivityScreenshot[] }) {
+  const gt = useGT();
   const { threadRef, workspaceRoot, onImageExpand } = use(TimelineRowCtx);
   if (!threadRef) return null;
   return (
-    <div className="flex flex-wrap items-start gap-2 px-0.5" data-image-gallery>
-      {row.images.map(({ path, pending }) => {
+    <div className="flex flex-wrap items-start gap-2 px-1" data-image-gallery>
+      {images.map((entry) => {
+        if ("resource" in entry) {
+          const { resource } = entry;
+          return (
+            <ChatMarkdownAssetImage
+              key={resource.itemId + ":" + resource.index}
+              environmentId={threadRef.environmentId}
+              resource={resource}
+              alt={gt`Tool output image`}
+              maxHeightRem={10}
+              onImageExpand={onImageExpand}
+            />
+          );
+        }
+        const { path, pending } = entry;
         const image = resolveViewedImageAsset(path, {
           threadId: threadRef.threadId,
           workspaceRoot,

@@ -90,7 +90,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 2`)).toBeVisible();
   const compactAndSend = page.getByRole("button", { name: "Compact and send" });
   await expect.element(compactAndSend).toBeVisible();
 

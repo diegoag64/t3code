@@ -234,6 +234,28 @@ describe("Spec: Thread Fork, Side Chats & Merge Back", () => {
     },
   );
 
+  it.effect("a message applies a pending merge-back while a subagent still works", () => {
+    const parent = Thread.ref("merge-busy-parent");
+    const child = Thread.ref("merge-busy-child");
+    const fork = Thread.ref("merge-busy-fork");
+    return story(
+      Story.runningTurn(parent, "start feature"),
+      Story.emit(Provider.nativeChild(parent, { child, status: "running" })),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.when(Thread.fork(parent, fork, { title: "Spike" })),
+      Story.when(Thread.send(fork, "prototype")),
+      Story.call(Provider.forkThread, { threadId: fork }),
+      Story.succeed(Provider.forkThread),
+      Story.turnStarts(fork, "prototype"),
+      Story.emit(Provider.assistantMessage(fork, "FORK_RESULT")),
+      Story.emit(Provider.turnCompleted(fork)),
+      Story.when(Thread.mergeBack(fork, parent)),
+      Story.when(Thread.send(parent, "apply findings", { deliveryIntent: "auto" })),
+      Story.turnStarts(parent, /FORK_RESULT[\s\S]*apply findings/),
+      Story.emit(Provider.turnCompleted(parent)),
+    );
+  });
+
   it.effect(
     "keeps a fork's inherited history visible after the source rolls back, and excludes turns rewound before the fork",
     () => {

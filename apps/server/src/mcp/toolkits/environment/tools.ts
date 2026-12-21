@@ -7,6 +7,8 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ProjectId,
+  PromptTitleBackfillInput,
+  PromptTitleBackfillStatus,
   ServerSettings,
   SecretRef,
   ServerSettingsPatch,
@@ -19,6 +21,7 @@ import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadTitles from "../../../orchestration-v2/ThreadTitleRegenerationService.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
@@ -152,9 +155,21 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+const PromptTitlesTool = Tool.make("t3_prompt_titles", {
+  ...shared,
+  dependencies: [...shared.dependencies, ThreadTitles.ThreadTitleRegenerationService],
+  description:
+    "Generate missing titles for older prompts, only when the user asks. Live full-access or default caller only. `preview` counts them and spends nothing. Call `status` until `phase` is `ready`, tell the user `total`, then `start` with its `previewId`: one text generation request per prompt.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...PromptTitleBackfillInput.fields,
+  }),
+  success: PromptTitleBackfillStatus,
+}).annotate(Tool.Destructive, false);
 export const EnvironmentToolkit = Toolkit.make(
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,
   McpServerUpdateTool,
+  PromptTitlesTool,
 );

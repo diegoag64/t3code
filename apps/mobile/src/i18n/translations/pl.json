@@ -1,4 +1,7 @@
 {
+  "94d8a88d0fc73f8c": "Zrzuty ekranu aktywności",
+  "737f8b985cbdb51f": "Odpowiedź końcowa",
+  "d3e3d07f2bc362ec": "Przejdź na górę",
   "50b334d6f70f8d11": "Oryginalne audio",
   "e5b62c3f63ffccc9": "Jeśli model obsługuje dźwięk, załącz nagranie zamiast je transkrybować.",
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",
@@ -8700,6 +8703,7 @@
   "bebcd316dae945d9": "To usuwa tylko wpisy projektów, a nie pliki na dysku.",
   "35dbd4fa0d95b57e": "Inne wpisy w tym zgrupowanym projekcie pozostają bez zmian.",
   "0e54bead1984a4c7": "Tej akcji nie można cofnąć.",
+  "6943739a1a27dfea": "Wygeneruj brakujące tytuły poleceń",
   "fc2ffe5f298d89fa": "Ta sesja środowiska nie jest już ważna (invalid_credential). Odśwież stronę albo wyjdź i otwórz ponownie T3 Code.",
   "f35ed412353e4761": "Środowisko nie odpowiedziało na żądanie PR.",
   "fbd8f6c6e68baa18": "Środowisko zostało usunięte.",
@@ -8828,6 +8832,11 @@
   "8f87dd57633cf866": "Wymaga zatwierdzenia",
   "775c4a4f12684201": "Wymaga Twojego wkładu",
   "7648cd8201317d85": "Nieudane",
+  "4eb25bc3d82a2698": "Nie udało się zaktualizować tytułów poleceń.",
+  "98b6b52495efbeee": "Polecenia do wysłania do modelu generowania tekstu",
+  "1d79168706536e87": "Sprawdzanie aktywnych wątków…",
+  "60ce0a111192e12c": "Nie brakuje żadnych tytułów poleceń.",
+  "2f1e616e470e995c": "Sprawdź polecenia bez tytułu w aktywnych wątkach. Do generowania tytułów zostanie użyty wybrany model.",
   "cfc3f175863ddf0f": "Zatrzymane",
   "914c456caa0095e0": ["Wczytywanie wtyczek ", ["provider"]],
   "51922e4821d3a5fd": ["Uruchamianie serwerów MCP ", ["provider"]],
@@ -9345,6 +9354,10 @@
       }
     ]
   ],
+  "2511766c65226760": "Przygotowywanie",
+  "5fd3e9d8430ef53c": "W kolejce",
+  "922f4614ca502f81": "Cofnięto",
+  "890ddef5d8aef64e": "Dodatkowe wskazówki",
   "e8f8c6d9d4065968": [
     [
       "status",
@@ -15027,6 +15040,10 @@
   "ee5965c6551e270b": "Przejdź do bieżącego miejsca",
   "da71f3e542e592d1": "Przygotowywanie do czytania",
   "93efe2d31392f93f": "Wstrzymano",
+  "aeb51aa3b9fc980f": "Wstrzymywanie…",
+  "bd8e9c930c1db420": "Generowanie tytułów…",
+  "74b657a4df0303a1": "Generuj tytuły",
+  "a375dcd0b23c850d": "Podgląd",
   "1651b2b4470b3502": "Czytanie na głos",
   "49c5e715b09877f2": ["Szybkość odtwarzania: ", ["speed"], "×"],
   "60170ec8d73e9796": "Szybkość odtwarzania",

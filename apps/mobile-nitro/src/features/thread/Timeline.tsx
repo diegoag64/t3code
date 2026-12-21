@@ -1,3 +1,10 @@
+import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
+import {
+  workFoldLabel,
+  activityScreenshotsLabel,
+  type ActivityScreenshots,
+} from "@t3tools/client-runtime/work-log/prompt-turns";
+import { PromptActivity, PromptFrame, PromptHeader } from "./PromptHeader.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -143,6 +150,10 @@ export interface TimelineActions {
     request: Omit<WorkRowCopyRequest, "fetchTurnItem">,
     onCopied?: (rowId: string) => void,
   ) => void;
+  readonly togglePrompt: (id: string) => void;
+  readonly goToPromptTop: (rowId: string) => void;
+  /** Continues the thread's resumable run; null when this view cannot. */
+  readonly resumeRun: (() => Promise<void>) | null;
   readonly toggleRow: (rowId: string, groupId?: string) => void;
   readonly toggleGroup: (groupId: string) => void;
   readonly openAgents: () => void;
@@ -303,6 +314,14 @@ const USER_OUTER_LAYOUT = {
   paddingTop: 14,
   alignItems: "flex-end",
   gap: 6,
+} as const;
+const PROMPT_TOP_LAYOUT = { paddingLeft: 8, paddingTop: 4 } as const;
+const PROMPT_STEER_LAYOUT = {
+  marginHorizontal: 8,
+  marginBottom: 8,
+  paddingHorizontal: 12,
+  paddingVertical: 8,
+  gap: 4,
 } as const;
 const MOVED_NOTE_LAYOUT = { alignItems: "flex-end", paddingRight: 16 } as const;
 const USER_ATTRIBUTION_LAYOUT = { marginRight: 4 } as const;
@@ -630,33 +649,39 @@ const AutomationMessage = memo(function AutomationMessage(props: {
           }
           style={styles.userBubble}
         >
-          <Pressable onPress={() => toggleRow(rowId)} layout={AUTOMATION_HEADER_LAYOUT}>
-            <Icon name="calendar.badge.clock" size={14} color={theme.userBubbleForegroundMuted} />
-            <Text
-              fontSize={14}
-              fontWeight="medium"
-              color={theme.userBubbleForegroundMuted}
-              numberOfLines={1}
-              iosRenderer="label"
-              layout={NO_SHRINK}
-            >
-              {m(msg("Automation"))}
+          {props.entry.promptPart ? (
+            <Text fontSize={14} color={theme.userBubbleForegroundMuted} numberOfLines={1}>
+              {summary}
             </Text>
-            {summary.length > 0 ? (
+          ) : (
+            <Pressable onPress={() => toggleRow(rowId)} layout={AUTOMATION_HEADER_LAYOUT}>
+              <Icon name="calendar.badge.clock" size={14} color={theme.userBubbleForegroundMuted} />
               <Text
                 fontSize={14}
-                color={theme.userBubbleForeground}
+                fontWeight="medium"
+                color={theme.userBubbleForegroundMuted}
                 numberOfLines={1}
                 iosRenderer="label"
-                layout={props.expanded ? FLEX_ONE_MIN_ZERO : FLEX_SHRINK_MIN_ZERO}
+                layout={NO_SHRINK}
               >
-                {summary}
+                {m(msg("Automation"))}
               </Text>
-            ) : props.expanded ? (
-              <View layout={FLEX_ONE} />
-            ) : null}
-            <Chevron expanded={props.expanded} collapsed="down" size={11} />
-          </Pressable>
+              {summary.length > 0 ? (
+                <Text
+                  fontSize={14}
+                  color={theme.userBubbleForeground}
+                  numberOfLines={1}
+                  iosRenderer="label"
+                  layout={props.expanded ? FLEX_ONE_MIN_ZERO : FLEX_SHRINK_MIN_ZERO}
+                >
+                  {summary}
+                </Text>
+              ) : props.expanded ? (
+                <View layout={FLEX_ONE} />
+              ) : null}
+              <Chevron expanded={props.expanded} collapsed="down" size={11} />
+            </Pressable>
+          )}
           {props.expanded && hasBody ? (
             <View layout={AUTOMATION_BODY_LAYOUT}>
               <UserMessageBubbleContent
@@ -692,9 +717,11 @@ const AutomationMessage = memo(function AutomationMessage(props: {
                 </Text>
               </Pressable>
             ) : null}
-            <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
-              {formatMessageTime(message.createdAt)}
-            </Text>
+            {!props.entry.promptPart && (
+              <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
+                {formatMessageTime(message.createdAt)}
+              </Text>
+            )}
             {text.length > 0 ? <CopyButton text={shown} /> : null}
           </View>
         ) : null}
@@ -783,7 +810,25 @@ const UserMessage = memo(function UserMessage(props: {
     bubbleAttachments.every((attachment) => voiceMessageDuration(attachment) !== null);
   return (
     <View>
-      <View layout={USER_OUTER_LAYOUT}>
+      <View
+        layout={
+          props.entry.promptPart
+            ? props.entry.promptSteer
+              ? PROMPT_STEER_LAYOUT
+              : {
+                  paddingHorizontal: 14,
+                  paddingTop: props.entry.promptTurn?.titleIsPrompt ? 0 : 10,
+                  paddingBottom: 10,
+                  gap: 6,
+                }
+            : USER_OUTER_LAYOUT
+        }
+        style={
+          props.entry.promptSteer
+            ? { background: themeColorWithAlpha(theme.primary, 0.1), cornerRadius: 8 }
+            : undefined
+        }
+      >
         {presentation.attribution === "t3code" ? (
           <Text
             fontSize={11}
@@ -795,6 +840,13 @@ const UserMessage = memo(function UserMessage(props: {
           </Text>
         ) : presentation.attribution === "guest" ? (
           <GuestMessageName name={presentation.guestName ?? m(msg("Guest"))} />
+        ) : null}
+        {props.entry.promptSteer ? (
+          <Text fontSize={12} fontWeight="medium" color={theme.primaryText}>
+            {message.projectedItem?.item.status === "pending"
+              ? m(msg("Steer · waiting to be read"))
+              : m(msg("Steered"))}
+          </Text>
         ) : null}
         {props.entry.pendingMediaLabel ? (
           <Text fontSize={14} color={theme.secondary} numberOfLines={1}>
@@ -813,11 +865,12 @@ const UserMessage = memo(function UserMessage(props: {
             download
           />
         ))}
-        {fileCards === null &&
+        {!props.entry.promptTurn?.titleIsPrompt &&
+        fileCards === null &&
         (text.length > 0 || hasAttachments || citations.length > 0 || body.quotes.length > 0) ? (
           <View
-            layout={voiceOnly ? { gap: 8 } : USER_BUBBLE_LAYOUT}
-            style={voiceOnly ? undefined : styles.userBubble}
+            layout={voiceOnly || props.entry.promptPart ? { gap: 8 } : USER_BUBBLE_LAYOUT}
+            style={voiceOnly || props.entry.promptPart ? undefined : styles.userBubble}
           >
             {presentation.attribution === "guest" ? <GuestBubbleTint /> : null}
             {props.entry.pendingFileLabel ? (
@@ -871,9 +924,11 @@ const UserMessage = memo(function UserMessage(props: {
           />
         ) : null}
         <View layout={USER_META_LAYOUT}>
-          <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
-            {formatMessageTime(message.createdAt)}
-          </Text>
+          {!props.entry.promptPart && (
+            <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
+              {formatMessageTime(message.createdAt)}
+            </Text>
+          )}
           {text.length > 0 ? <CopyButton text={shown} /> : null}
         </View>
       </View>
@@ -903,6 +958,8 @@ const AssistantMessage = memo(function AssistantMessage(props: {
   const attachments = message.attachments ?? [];
   const hasText = text.trim().length > 0;
   if (!hasText && attachments.length === 0) return null;
+  const promptTop =
+    props.entry.promptPart === "last" ? <PromptTopButton rowId={props.entry.id} /> : null;
   return (
     <View layout={props.showMeta ? ASSISTANT_OUTER_META : ASSISTANT_OUTER_COMPACT}>
       {hasText ? (
@@ -939,6 +996,7 @@ const AssistantMessage = memo(function AssistantMessage(props: {
       )}
       {props.showMeta ? (
         <View layout={ASSISTANT_META_LAYOUT}>
+          {promptTop}
           <CopyButton text={text} size={30} />
           {canQuote && hasText ? (
             <Pressable
@@ -959,14 +1017,28 @@ const AssistantMessage = memo(function AssistantMessage(props: {
           {message.projectedItem ? (
             <ForkButton threadRef={threadRef} projectedItem={message.projectedItem} />
           ) : null}
-          <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
-            {formatMessageTime(message.updatedAt)}
-          </Text>
+          {!props.entry.promptPart && (
+            <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
+              {formatMessageTime(message.updatedAt)}
+            </Text>
+          )}
         </View>
-      ) : null}
+      ) : (
+        promptTop
+      )}
     </View>
   );
 });
+
+function PromptTopButton({ rowId }: { rowId: string }) {
+  const theme = useTheme();
+  const { goToPromptTop } = useActions();
+  return (
+    <Pressable onPress={() => goToPromptTop(rowId)} layout={COPY_LAYOUT_30}>
+      <Icon name="arrow.up" size={13} color={theme.iconSubtle} />
+    </Pressable>
+  );
+}
 
 function Chevron(props: {
   readonly expanded: boolean;
@@ -1021,34 +1093,50 @@ const RunFold = memo(function RunFold(props: {
       ? m(msg("Couldn't load work. Tap to retry."))
       : null;
   const loading = !working && entry.expanded && hasDeferredWork && error === null;
-  const label = working
-    ? m(
-        msg`Working for ${{ duration: formatDuration(Math.max(0, nowMs - Date.parse(workingSince)), m) }}`,
-      )
-    : error === null
-      ? entry.label
-      : `${entry.label} · ${error}`;
+  const workLabel = workFoldLabel(entry, m);
+  const label =
+    working && !(entry.promptPart && entry.liveWorkKey)
+      ? m(
+          msg`Working for ${{ duration: formatDuration(Math.max(0, nowMs - Date.parse(workingSince)), m) }}`,
+        )
+      : error === null
+        ? workLabel
+        : `${workLabel} · ${error}`;
   return (
-    <View layout={RUN_FOLD_OUTER}>
+    <View layout={entry.promptPart ? { paddingHorizontal: 12 } : RUN_FOLD_OUTER}>
       <View layout={RUN_FOLD_ROW}>
         {entry.agentsOnly ? null : (
           <Pressable
             onPress={() => {
-              if (!working || entry.agents) toggleFold(entry.runId, entry.deferredWorkItemIds);
+              if (!working || entry.liveWorkKey)
+                toggleFold(entry.liveWorkKey ?? entry.runId, entry.deferredWorkItemIds);
             }}
-            layout={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 }}
+            layout={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              flexShrink: 1,
+              ...(entry.promptPart ? { flexGrow: 1, minHeight: 40 } : {}),
+            }}
           >
+            {entry.promptPart && (
+              <Icon
+                name={entry.steerMarker !== undefined ? "arrow.uturn.forward" : "terminal"}
+                size={14}
+                color={theme.iconSubtle}
+              />
+            )}
             <Text
               fontSize={14}
               fontWeight="medium"
               color={theme.muted}
               numberOfLines={1}
               iosRenderer="core-text"
-              layout={FLEX_SHRINK}
+              layout={entry.promptPart ? FLEX_ONE : FLEX_SHRINK}
             >
-              {label}
+              {entry.steerMarker !== undefined ? `${label} · ${entry.steerMarker}` : label}
             </Text>
-            {working && !entry.agents ? null : (
+            {working && !entry.liveWorkKey ? null : (
               <Chevron expanded={entry.expanded} collapsed="right" size={13} />
             )}
           </Pressable>
@@ -1097,7 +1185,7 @@ const RunFold = memo(function RunFold(props: {
           ))}
         </View>
       ) : null}
-      <View layout={RUN_FOLD_DIVIDER} style={styles.divider} />
+      {!entry.promptPart && <View layout={RUN_FOLD_DIVIDER} style={styles.divider} />}
     </View>
   );
 });
@@ -1989,15 +2077,67 @@ const ActivityGroup = memo(function ActivityGroup(props: {
   );
 });
 
+function ScreenshotDisclosure({ gallery }: { gallery: ActivityScreenshots }) {
+  const m = useMessages();
+  const theme = useTheme();
+  const { toggleGroup, threadRef } = useActions();
+  return (
+    <View>
+      <Pressable
+        onPress={() => toggleGroup(gallery.groupId)}
+        layout={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          paddingHorizontal: 12,
+          minHeight: 40,
+        }}
+      >
+        <Icon name="photo" size={14} color={theme.iconSubtle} />
+        <Text color={theme.muted} fontSize={14} fontWeight="medium" layout={FLEX_ONE}>
+          {m(activityScreenshotsLabel)} · {String(gallery.images.length)}
+        </Text>
+        <Chevron expanded={gallery.expanded} collapsed="right" size={13} />
+      </Pressable>
+      {gallery.expanded && <ViewedImages threadRef={threadRef} images={gallery.images} />}
+    </View>
+  );
+}
+
 const SYNC_DIMMED_STYLE = { opacity: 0.76 } as const;
 const UNDIMMED_STYLE = { opacity: 1 } as const;
 
 /** One timeline cell, as apps/mobile's renderFeedEntry draws each entry kind. */
 export const TimelineEntry = memo(function TimelineEntry(props: { readonly row: TimelineRow }) {
+  const { togglePrompt, threadRef, resumeRun } = useActions();
+  const openAgentThread = useOpenAgentThread();
+  const { entry } = props.row;
   // Always wrapped, so a sync that starts or ends does not rebuild the cell.
   return (
     <View style={props.row.dimmed ? SYNC_DIMMED_STYLE : UNDIMMED_STYLE}>
-      <TimelineEntryContent row={props.row} />
+      <PromptFrame entry={props.row.entry}>
+        {entry.promptTurn ? (
+          <PromptHeader
+            environmentId={threadRef.environmentId}
+            entry={entry}
+            turn={entry.promptTurn}
+            onToggle={togglePrompt}
+            onResume={resumeRun}
+            openAgentThread={openAgentThread}
+          />
+        ) : null}
+        {entry.promptTurn?.expanded === false ? null : <TimelineEntryContent row={props.row} />}
+        {entry.activityScreenshots && (
+          <PromptActivity part={entry.activityPart}>
+            <ScreenshotDisclosure gallery={entry.activityScreenshots} />
+          </PromptActivity>
+        )}
+        {entry.promptPart === "last" && entry.type !== "message" && (
+          <View layout={PROMPT_TOP_LAYOUT}>
+            <PromptTopButton rowId={entry.id} />
+          </View>
+        )}
+      </PromptFrame>
     </View>
   );
 });
@@ -2013,7 +2153,10 @@ function TimelineEntryContent(props: { readonly row: TimelineRow }) {
         return (
           <AutomationMessage
             entry={entry}
-            expanded={props.row.expandedRowIds.includes(automationRowId(entry.message.id))}
+            expanded={
+              !!entry.promptPart ||
+              props.row.expandedRowIds.includes(automationRowId(entry.message.id))
+            }
           />
         );
       }

@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
+import { ProviderInstanceId, ScheduledTaskId, type ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
@@ -8,6 +9,44 @@ const altModel = { instanceId: ProviderInstanceId.make("codex_alt"), model: "gpt
 const claudeModel = { instanceId: ProviderInstanceId.make("claude"), model: "claude-sonnet-4-6" };
 
 describe("Spec: Queue and Holds", () => {
+  it.effect("holds only the follow-up a failure caught waiting on a subagent", () => {
+    const story = Story.make({ name: "queue-child-failure" });
+    const fails = (parent: ThreadId) =>
+      Story.emit(
+        Provider.turnFailed(parent, { message: "Provider failed", childTurnsContinue: true }),
+      );
+    const before = Thread.ref("queued-before-failure");
+    const beforeChild = Thread.ref("queued-before-failure-child");
+    const after = Thread.ref("sent-after-failure");
+    const afterChild = Thread.ref("sent-after-failure-child");
+    const child = (parent: ThreadId, id: ThreadId, status: "running" | "completed") =>
+      Story.emit(Provider.nativeChild(parent, { child: id, status }));
+    return Effect.all([
+      story(
+        Story.runningTurn(before, "active"),
+        child(before, beforeChild, "running"),
+        Story.when(Thread.queue(before, "queued before")),
+        Story.advance("1 second"),
+        fails(before),
+        Story.advance("1 second"),
+        child(before, beforeChild, "completed"),
+        Story.runs(before, ["failed", "queued:held"]),
+      ),
+      story(
+        Story.runningTurn(after, "active"),
+        child(after, afterChild, "running"),
+        fails(after),
+        Story.advance("1 second"),
+        Story.when(Thread.send(after, "sent after", { deliveryIntent: "auto" })),
+        Story.runs(after, ["failed", "queued"]),
+        child(after, afterChild, "completed"),
+        Story.turnStarts(after, "sent after"),
+        Story.emit(Provider.turnCompleted(after)),
+        Story.runs(after, ["failed", "completed"]),
+      ),
+    ]);
+  });
+
   it.effect.each(["provider_error", "usage_limit"] as const)(
     "holds a queued message after a %s failure until resumed or reset passes",
     (failureClass) => {

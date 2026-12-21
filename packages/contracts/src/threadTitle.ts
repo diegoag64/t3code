@@ -2,6 +2,32 @@ import * as Schema from "effect/Schema";
 
 import { CommandId, IsoDateTime } from "./baseSchemas.ts";
 
+export const PROMPT_TITLE_LENGTH = 80;
+
+export const PromptTitleBackfillInput = Schema.Struct({
+  action: Schema.Literals(["status", "preview", "start", "pause", "resume", "cancel"]),
+  previewId: Schema.optionalKey(Schema.String),
+});
+export type PromptTitleBackfillInput = typeof PromptTitleBackfillInput.Type;
+
+export const PromptTitleBackfillStatus = Schema.Struct({
+  phase: Schema.Literals([
+    "idle",
+    "scanning",
+    "ready",
+    "running",
+    "pausing",
+    "paused",
+    "done",
+    "failed",
+  ]),
+  previewId: Schema.String,
+  total: Schema.Number,
+  processed: Schema.Number,
+  failed: Schema.Number,
+});
+export type PromptTitleBackfillStatus = typeof PromptTitleBackfillStatus.Type;
+
 export const ThreadTitleRegeneration = Schema.Struct({
   requestId: CommandId,
   startedAt: IsoDateTime,

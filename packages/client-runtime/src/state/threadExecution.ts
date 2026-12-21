@@ -1,5 +1,6 @@
 import {
   latestExecutedRun,
+  canContinueEndedRun,
   latestRootProviderFailure,
   latestRootProviderFailureItem,
   latestUnheldRun,
@@ -462,7 +463,9 @@ export function deriveResumableRunId(
     ThreadStructure,
     "runs" | "turnItems" | "attempts" | "providerTurns" | "providerThreads" | "providerSessions"
   >,
-  runtime: Pick<ThreadStructureRuntime, "lastErrorClass"> | null,
+  runtime: Pick<ThreadStructureRuntime, "lastErrorClass" | "status"> | null,
+  /** The server's `failedRunResume` capability; older servers refuse other failures. */
+  resumesFailedRuns: boolean | undefined = false,
 ): RunId | null {
   const run = latestExecutedRun(projection.runs);
   const failure = latestRootProviderFailure(run, projection.turnItems);
@@ -471,7 +474,9 @@ export function deriveResumableRunId(
     (run?.status === "failed" &&
       ((runtime?.lastErrorClass === "usage_limit" && failure?.class === "usage_limit") ||
         // The provider never saw the message; once the folder is restored or moved, resend it.
-        failure?.code === WORKSPACE_MISSING_ERROR_CODE));
+        failure?.code === WORKSPACE_MISSING_ERROR_CODE ||
+        // A queued message about to start takes the failed run's place.
+        (resumesFailedRuns && runtime?.status === "failed" && canContinueEndedRun(run, failure))));
   if (!resumable) return null;
   // Without native resume the server can only resend a message the provider never received.
   if (
@@ -799,6 +804,10 @@ const BACKGROUND_WORK_KINDS: Record<
   },
 };
 
+export function backgroundWorkCount(kind: BackgroundWorkKind, count: number, resolve: M) {
+  return resolve(BACKGROUND_WORK_KINDS[kind].count({ count }));
+}
+
 export interface RunStopPresentation {
   /** `unresponsive`: the provider did not confirm the stop in time, so Force stop is offered. */
   readonly state: "stopping" | "unresponsive";
@@ -1026,7 +1035,7 @@ export function presentPendingBackgroundWork(
   const counts = new Map<BackgroundWorkKind, number>();
   for (const item of items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
   const groups = joinWithAnd(
-    Array.from(counts, ([kind, count]) => resolve(BACKGROUND_WORK_KINDS[kind].count({ count }))),
+    Array.from(counts, ([kind, count]) => backgroundWorkCount(kind, count, resolve)),
     resolve,
   );
   return {

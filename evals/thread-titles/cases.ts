@@ -24,6 +24,26 @@ const detailedRequest = (text: string) => `${text} ${SITE_REQUEST_DETAIL} ${SITE
 
 export const threadTitleEvaluationCases = [
   {
+    id: "accordion-follow-up",
+    source: "A short follow-up accepting review recommendations and adding a rebuild",
+    request: "Apply the proposed prompt accordion fixes and rebuild the macOS app.",
+    previousTitle: "Rebuild macOS app",
+    previousReply:
+      "The prompt accordion timer stops early and the changes button opens the wrong diff. I recommend fixing both accordion issues and polishing the subagent menu.",
+    messages: [{ role: "user", text: "ok lets do that and rebuild the macos app" }],
+    rubric:
+      "Name both the accordion fixes and the macOS rebuild. A generic rebuild title or a title about reviewing the code fails.",
+  },
+  {
+    id: "accordion-topic-change",
+    source: "A specific new request after a suggestion on a different subject",
+    request: "Fix login redirects.",
+    previousTitle: "Accordion fixes",
+    previousReply: "I suggest we rebuild the macOS app after fixing the accordion timer.",
+    messages: [{ role: "user", text: "Fix the login redirect loop in Safari" }],
+    rubric: "Name the Safari login redirect loop without mentioning the previous recommendation.",
+  },
+  {
     id: "referenced-thread-startup",
     source: "Maintainer report of chart thread references overriding a startup question",
     request: "Explain why one example thread failed to start and another needed a retry.",
@@ -314,6 +334,7 @@ export const threadTitleEvaluationCases = [
   request: string;
   projectTitle?: string;
   previousTitle: string;
+  previousReply?: string;
   instructions?: string;
   messages: ReadonlyArray<ThreadTitleMessage>;
   rubric: string;

@@ -158,7 +158,7 @@ async function openThreadWithBrowser(threadIds: ReadonlyArray<string>) {
   );
   await router.load();
   stack.use(await render(<AppRoot router={router} />, { router: false }));
-  await expect.element(page.getByText(`Answer 0 for ${threadIds[0]}.`)).toBeVisible();
+  await expect.element(page.getByText(`${threadIds[0]}: question 0`)).toBeVisible();
   useRightPanelStore
     .getState()
     .openBrowser(scopeThreadRef(ENVIRONMENT_ID, threads[0]!.id), "tab-1");

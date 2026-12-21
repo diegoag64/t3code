@@ -1,4 +1,7 @@
 {
+  "94d8a88d0fc73f8c": "Skärmbilder från aktiviteten",
+  "737f8b985cbdb51f": "Slutligt svar",
+  "d3e3d07f2bc362ec": "Gå till toppen",
   "50b334d6f70f8d11": "Originalljud",
   "e5b62c3f63ffccc9": "Bifoga inspelningen utan att transkribera den när modellen stöder ljud.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",
@@ -7897,6 +7900,7 @@
   "bebcd316dae945d9": "Det här tar bara bort projektposterna, inte filerna på disken.",
   "35dbd4fa0d95b57e": "Andra poster i det här grupperade projektet påverkas inte.",
   "0e54bead1984a4c7": "Den här åtgärden kan inte ångras.",
+  "6943739a1a27dfea": "Skapa saknade promptrubriker",
   "fc2ffe5f298d89fa": "Den här miljösessionen är inte längre giltig (invalid_credential). Uppdatera sidan eller avsluta och öppna T3 Code igen.",
   "f35ed412353e4761": "Miljön svarade inte på PR-begäran.",
   "fbd8f6c6e68baa18": "Miljön togs bort.",
@@ -8017,6 +8021,11 @@
   "8f87dd57633cf866": "Behöver godkännande",
   "775c4a4f12684201": "Behöver din input",
   "7648cd8201317d85": "Misslyckades",
+  "4eb25bc3d82a2698": "Det gick inte att uppdatera promptrubrikerna.",
+  "98b6b52495efbeee": "Promptar som skickas till din textgenereringsmodell",
+  "1d79168706536e87": "Kontrollerar aktiva trådar…",
+  "60ce0a111192e12c": "Inga promptrubriker saknas.",
+  "2f1e616e470e995c": "Förhandsgranska promptar utan rubrik i aktiva trådar. Din valda modell används för att skapa rubriker.",
   "cfc3f175863ddf0f": "Stoppad",
   "914c456caa0095e0": ["Läser in plugins för ", ["provider"]],
   "51922e4821d3a5fd": ["Startar MCP-servrar för ", ["provider"]],
@@ -8494,6 +8503,10 @@
       }
     ]
   ],
+  "2511766c65226760": "Förbereder",
+  "5fd3e9d8430ef53c": "I kö",
+  "922f4614ca502f81": "Återställd",
+  "890ddef5d8aef64e": "Justerad",
   "e8f8c6d9d4065968": [
     [
       "status",
@@ -13832,6 +13845,10 @@
   "ee5965c6551e270b": "Gå till aktuell plats",
   "da71f3e542e592d1": "Förbereder uppläsning",
   "93efe2d31392f93f": "Pausad",
+  "aeb51aa3b9fc980f": "Pausar…",
+  "bd8e9c930c1db420": "Skapar rubriker…",
+  "74b657a4df0303a1": "Skapa rubriker",
+  "a375dcd0b23c850d": "Förhandsvisa",
   "1651b2b4470b3502": "Läser upp",
   "49c5e715b09877f2": ["Uppspelningshastighet: ", ["speed"], "×"],
   "60170ec8d73e9796": "Uppspelningshastighet",

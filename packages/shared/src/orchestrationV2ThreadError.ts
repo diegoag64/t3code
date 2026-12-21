@@ -45,6 +45,17 @@ export function latestRootProviderFailureItem(
   return latest;
 }
 
+/** A rejected message fails the same way again, so it has to be edited and sent instead. */
+export function canContinueEndedRun(
+  run: OrchestrationV2Run,
+  failure: OrchestrationV2ProviderFailure | null,
+): boolean {
+  return (
+    run.status === "interrupted" ||
+    (run.status === "failed" && failure?.class !== "validation_error")
+  );
+}
+
 export function threadErrorSummary(
   failure: OrchestrationV2ProviderFailure | null,
   sessionError: string | null,

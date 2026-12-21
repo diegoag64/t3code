@@ -12,15 +12,16 @@ import { brandProviderInstanceEntries, deriveProviderInstanceEntries } from "~/p
 import { serverEnvironment } from "~/state/server";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 
-interface ProviderStartingPresentation {
+interface ProviderPresentation {
+  readonly driver: ProviderDriverKind;
   readonly displayName: string;
   readonly acpRegistryAgentId: string | undefined;
   readonly acpRegistryIconUrl: string | undefined;
 }
 
 // Keyed per instance so provider status pushes don't rerender the live row.
-const providerStartingPresentationAtom = Atom.family((key: string) =>
-  Atom.make((get): ProviderStartingPresentation | null => {
+const providerPresentationAtom = Atom.family((key: string) =>
+  Atom.make((get): ProviderPresentation | null => {
     const [environmentId, instanceId] = key.split("\u0000") as [string, string];
     const config = get(serverEnvironment.configValueAtom(environmentId as EnvironmentId));
     const provider = config?.providers.find((candidate) => candidate.instanceId === instanceId);
@@ -31,12 +32,14 @@ const providerStartingPresentationAtom = Atom.family((key: string) =>
     );
     if (!entry) return null;
     const next = {
+      driver: entry.driverKind,
       displayName: entry.displayName,
       acpRegistryAgentId: entry.acpRegistryAgentId,
       acpRegistryIconUrl: entry.acpRegistryIconUrl,
     };
-    const previous = Option.getOrNull(get.self<ProviderStartingPresentation | null>());
+    const previous = Option.getOrNull(get.self<ProviderPresentation | null>());
     return previous &&
+      previous.driver === next.driver &&
       previous.displayName === next.displayName &&
       previous.acpRegistryAgentId === next.acpRegistryAgentId &&
       previous.acpRegistryIconUrl === next.acpRegistryIconUrl
@@ -45,15 +48,20 @@ const providerStartingPresentationAtom = Atom.family((key: string) =>
   }).pipe(Atom.withLabel("provider-starting-presentation")),
 );
 
+export function useProviderPresentation(
+  environmentId: EnvironmentId | null,
+  instanceId: ProviderInstanceId,
+) {
+  return useAtomValue(providerPresentationAtom(`${environmentId ?? ""}\u0000${instanceId}`));
+}
+
 /** The logo of the provider a run is waiting on, shown in place of the thinking icon. */
 export function ProviderStartingIcon(props: {
   readonly environmentId: EnvironmentId | null;
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
 }) {
-  const presentation = useAtomValue(
-    providerStartingPresentationAtom(`${props.environmentId ?? ""}\u0000${props.instanceId}`),
-  );
+  const presentation = useProviderPresentation(props.environmentId, props.instanceId);
   return (
     <ProviderInstanceIcon
       driverKind={props.driver}

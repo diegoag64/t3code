@@ -1115,6 +1115,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("generated thread titles source control content default provider")],
   },
   {
+    id: "prompt-titles",
+    title: msg("Generate missing prompt titles"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("Text generation")],
+  },
+  {
     id: "prompt-suggestions",
     title: msg("Suggest next prompt"),
     to: "/settings/threads",

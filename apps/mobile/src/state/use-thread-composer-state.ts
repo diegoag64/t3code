@@ -424,7 +424,11 @@ export function useThreadComposerState(input: {
   // is resumed; the queue sheet lists only the user's own messages.
   const queueHeld = queueWorkflow?.isHeld === true;
   const resumableRunId = selectedThreadProjection
-    ? deriveResumableRunId(selectedThreadProjection.projection, selectedThreadRuntime)
+    ? deriveResumableRunId(
+        selectedThreadProjection.projection,
+        selectedThreadRuntime,
+        selectedEnvironmentRuntime?.serverConfig?.environment.capabilities.failedRunResume,
+      )
     : null;
   const canResume = selectedThreadProjection
     ? canResumeThread(selectedThreadProjection.projection, resumableRunId, queueHeld)

@@ -34,10 +34,14 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { PromptTopButton } from "./PromptTurnHeader";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
+  const activity = row.activityPart;
+  // The last answer's actions stay visible: hidden, they would read as a gap under the text.
+  const closesPrompt = row.promptPart === "last" && !activity;
   // The timeline holds a streaming message's row while only its text grows.
   const liveText = useAssistantMessageText(
     row.message.streaming ? ctx.threadRef : null,
@@ -71,6 +75,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             listRef={ctx.listRef}
           >
             <ChatMarkdown
+              className={activity ? "text-muted-foreground" : ""}
               text={messageText}
               // Adding offsets only at completion replaces static list HTML and clears selections.
               speechOffsets={ctx.readAloudEnabled && !emptyResponse}
@@ -119,9 +124,12 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         ) : null}
         {row.showAssistantMeta ? (
           <AssistantMessageMeta
-            className="mt-1.5"
+            className={closesPrompt ? "-ms-1.5 mt-2 gap-1" : "mt-1.5"}
             projectedItem={row.projectedItem}
             message={row.message}
+            alwaysVisible={closesPrompt}
+            promptRowId={closesPrompt ? row.id : undefined}
+            showTimestamp={!row.promptPart}
             showCopyButton={row.showAssistantCopyButton}
             copyStreaming={row.assistantCopyStreaming}
           />
@@ -232,7 +240,7 @@ function AssistantForkButton({
         </>
       }
     >
-      <GitForkIcon className={cn("size-3", busy && "motion-safe:animate-pulse")} />
+      <GitForkIcon className={cn("size-3.5", busy && "motion-safe:animate-pulse")} />
     </SharedTooltipTrigger>
   );
 }
@@ -242,12 +250,15 @@ export function AssistantMetaTimelineRow({
 }: {
   row: Extract<TimelineRow, { kind: "assistant-meta" }>;
 }) {
+  const closesPrompt = row.promptPart === "last" && !row.activityPart;
   return (
     <div className="px-1">
       <AssistantMessageMeta
-        className="mt-0.5"
+        className={closesPrompt ? "-ms-1.5 mt-2 gap-1" : "mt-0.5"}
+        promptRowId={closesPrompt ? row.id : undefined}
         projectedItem={row.projectedItem}
         message={row.message}
+        showTimestamp={!row.promptPart}
         showCopyButton={row.showAssistantCopyButton}
         copyStreaming={row.assistantCopyStreaming}
         alwaysVisible
@@ -260,13 +271,17 @@ function AssistantMessageMeta({
   className,
   projectedItem,
   message,
+  showTimestamp,
   showCopyButton,
   copyStreaming,
   alwaysVisible = false,
+  promptRowId,
 }: {
+  promptRowId?: string | undefined;
   className?: string;
   projectedItem?: Extract<TimelineRow, { kind: "message" }>["projectedItem"];
   message: ChatMessage;
+  showTimestamp: boolean;
   showCopyButton: boolean;
   copyStreaming: boolean;
   alwaysVisible?: boolean;
@@ -284,6 +299,7 @@ function AssistantMessageMeta({
         className,
       )}
     >
+      {promptRowId !== undefined && <PromptTopButton rowId={promptRowId} />}
       {projectedItem && projectedItem.item.status !== "completed" ? (
         <AssistantStatusBadge status={projectedItem.item.status} />
       ) : null}
@@ -305,7 +321,7 @@ function AssistantMessageMeta({
           windowsDrivePaths={ctx.windowsDrivePaths}
         />
       )}
-      {!message.streaming && (
+      {showTimestamp && !message.streaming && (
         <SharedTooltipTrigger
           render={<p className="text-muted-foreground text-xs tabular-nums" />}
           label={formatChatTimestampTooltip(message.updatedAt, ctx.timestampFormat, m)}

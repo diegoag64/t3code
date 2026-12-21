@@ -185,6 +185,7 @@ export function appendPendingThreadMessages(
           id: pendingMessage.messageId,
           role: "user",
           text: pendingMessage.text,
+          ...(pendingMessage.dispatchMode === "steer" ? { inputIntent: "steer" as const } : {}),
           attachments: [],
           context: pendingMessage.context,
           createdAt: pendingMessage.createdAt,

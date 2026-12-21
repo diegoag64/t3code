@@ -1,4 +1,7 @@
 {
+  "94d8a88d0fc73f8c": "Screenshots der Aktivität",
+  "737f8b985cbdb51f": "Finale Antwort",
+  "d3e3d07f2bc362ec": "Nach oben",
   "50b334d6f70f8d11": "Originalaudio",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
@@ -7982,6 +7985,7 @@
   "bebcd316dae945d9": "Dadurch werden nur die Projekteinträge entfernt, nicht die Dateien auf der Festplatte.",
   "35dbd4fa0d95b57e": "Andere Einträge in diesem gruppierten Projekt sind nicht betroffen.",
   "0e54bead1984a4c7": "Diese Aktion kann nicht rückgängig gemacht werden.",
+  "6943739a1a27dfea": "Fehlende Prompt-Titel generieren",
   "fc2ffe5f298d89fa": "Diese Umgebungssitzung ist nicht mehr gültig (invalid_credential). Lade die Seite neu oder beende T3 Code und öffne es erneut.",
   "f35ed412353e4761": "Die Umgebung hat nicht auf die PR-Anfrage geantwortet.",
   "fbd8f6c6e68baa18": "Die Umgebung wurde entfernt.",
@@ -8102,6 +8106,11 @@
   "8f87dd57633cf866": "Genehmigung nötig",
   "775c4a4f12684201": "Braucht deine Eingabe",
   "7648cd8201317d85": "Fehlgeschlagen",
+  "4eb25bc3d82a2698": "Prompt-Titel konnten nicht aktualisiert werden.",
+  "98b6b52495efbeee": "An dein Textgenerierungsmodell zu sendende Prompts",
+  "1d79168706536e87": "Aktive Threads werden geprüft…",
+  "60ce0a111192e12c": "Keine fehlenden Prompt-Titel.",
+  "2f1e616e470e995c": "Zeige Prompts ohne Titel in aktiven Threads an. Die Titel werden mit deinem ausgewählten Modell generiert.",
   "cfc3f175863ddf0f": "Gestoppt",
   "914c456caa0095e0": [["provider"], "-Plugins werden geladen"],
   "51922e4821d3a5fd": [["provider"], "-MCP-Server werden gestartet"],
@@ -8579,6 +8588,10 @@
       }
     ]
   ],
+  "2511766c65226760": "Wird vorbereitet",
+  "5fd3e9d8430ef53c": "In Warteschlange",
+  "922f4614ca502f81": "Zurückgesetzt",
+  "890ddef5d8aef64e": "Nachgesteuert",
   "e8f8c6d9d4065968": [
     [
       "status",
@@ -14006,6 +14019,10 @@
   "ee5965c6551e270b": "Zur aktuellen Stelle",
   "da71f3e542e592d1": "Vorlesen wird vorbereitet",
   "93efe2d31392f93f": "Pausiert",
+  "aeb51aa3b9fc980f": "Wird pausiert…",
+  "bd8e9c930c1db420": "Titel werden generiert…",
+  "74b657a4df0303a1": "Titel generieren",
+  "a375dcd0b23c850d": "Vorschau",
   "1651b2b4470b3502": "Wird vorgelesen",
   "49c5e715b09877f2": ["Wiedergabegeschwindigkeit: ", ["speed"], "×"],
   "60170ec8d73e9796": "Wiedergabegeschwindigkeit",

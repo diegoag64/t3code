@@ -39,6 +39,35 @@ describe("Spec: Provider turn startup", () => {
     },
   );
 
+  it.effect("resumes a turn the provider failed, and again if the resumed turn fails", () => {
+    const thread = Thread.ref("failed-continuation");
+    const fails = Story.emit(
+      Provider.turnFailed(thread, { message: "Selected model is at capacity." }),
+    );
+    const resumes = [
+      Story.when(Thread.continue(thread)),
+      Story.call(Provider.resumeTurn, { threadId: thread }),
+      Story.succeed(Provider.resumeTurn),
+      Story.emit(Provider.turnRunning(thread)),
+    ];
+    return story(
+      Story.runningTurn(thread, "Original request"),
+      fails,
+      Story.runs(thread, ["failed"]),
+      resumes,
+      fails,
+      resumes,
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.runs(thread, ["failed", "failed", "completed"]),
+      Story.projection(thread, ({ runs }) => {
+        assert.deepEqual(
+          runs.map((run) => run.manualContinuationOfRunId),
+          [undefined, runs[0]?.id, runs[1]?.id],
+        );
+      }),
+    );
+  });
+
   it.effect("resends a message that failed on a missing workspace once the thread moves", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

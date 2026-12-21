@@ -1,3 +1,11 @@
+import {
+  type PromptDetails,
+  activityScreenshotsLabel,
+  finalResponseLabel,
+  type ActivityScreenshots,
+  projectPromptTurns,
+  workFoldLabel,
+} from "@t3tools/client-runtime/work-log/prompt-turns";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
@@ -79,9 +87,13 @@ import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplat
 import { type ChatFileAttachment, type TurnDiffSummary } from "../../types";
 import {
   ArrowRightIcon,
+  Redo2Icon,
+  ImagesIcon,
+  TerminalIcon,
   BotIcon,
   CircleAlertIcon,
   MessageSquareIcon,
+  MessageSquareTextIcon,
   MessagesSquareIcon,
   Minimize2Icon,
   ChevronDownIcon,
@@ -138,7 +150,12 @@ import {
   type TimelineRow,
 } from "./timelineRowContext";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
-import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
+import {
+  ACTIVITY_DISCLOSURE_CLASS_NAME,
+  ActivityIconSlot,
+  TimelineRowTimestamp,
+  ActivityShimmerOverlay,
+} from "./TimelineRowParts";
 import {
   WorkGroupSection,
   WorkingTimelineRow,
@@ -147,7 +164,8 @@ import {
   LiveWorkEntryTimelineRow,
   WorkGroupToggleTimelineRow,
 } from "./TimelineWorkGroupRows";
-import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
+import { ViewedImages } from "./TimelineWorkEntryRow";
+import { PromptTopButton, PromptTurnHeader } from "./PromptTurnHeader";
 import { UserMessageRow } from "./TimelineUserMessageRow";
 import {
   AssistantTimelineRow,
@@ -291,6 +309,8 @@ interface MessagesTimelineProps {
   onCancelWorktreeSetup?: () => void;
   retryableWorkspacePreparationRunIds?: ReadonlySet<RunId>;
   onRetryWorkspacePreparation?: (runId: RunId) => void;
+  resumableRunId?: RunId | null;
+  onResumeRun?: (() => void) | null;
   onWorktreeSetupWorkLocally?: () => void;
   onOpenWorktreeSetupTerminal?: (terminalId: string) => void;
   isPreparingWorktree?: boolean;
@@ -310,6 +330,8 @@ interface MessagesTimelineProps {
   /** See isDetailBehindShell. */
   detailBehindShell?: boolean;
   runningRunId?: RunId | null;
+  promptDiffReadOnly?: boolean;
+  promptDetails?: Pick<PromptDetails, "plans" | "subagents"> | undefined;
   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
   routeThreadKey: string;
   displayThreadKey?: string;
@@ -437,6 +459,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onCancelWorktreeSetup,
   retryableWorkspacePreparationRunIds = EMPTY_RUN_IDS,
   onRetryWorkspacePreparation,
+  resumableRunId = null,
+  onResumeRun = null,
   onWorktreeSetupWorkLocally,
   onOpenWorktreeSetupTerminal,
   isPreparingWorktree = false,
@@ -455,6 +479,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   announcedRun = null,
   detailBehindShell = false,
   runningRunId = null,
+  promptDiffReadOnly = false,
+  promptDetails,
   turnDiffSummaries,
   routeThreadKey,
   displayThreadKey,
@@ -526,6 +552,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     ...timelineListStateFor(listIdentityKey),
     findOpenAtOpening: findOpen,
   }));
+  const [focusedSend, setFocusedSend] = useState<string | null>(null);
+  const [expandedPrompts, setExpandedPrompts] = useState<ReadonlySet<string>>(
+    () => listState.rememberedPosition?.disclosures?.prompts ?? new Set(),
+  );
   const [expandedRunIds, setExpandedRunIds] = useState<ReadonlySet<RunId>>(
     () => listState.rememberedPosition?.disclosures?.runs ?? new Set(),
   );
@@ -573,6 +603,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     paintedExpandedRunIds = rememberedPosition?.disclosures?.runs ?? new Set();
     paintedExpandedWorkGroupIds = rememberedPosition?.disclosures?.workGroups ?? new Set();
     paintedExpandedAttemptIds = rememberedPosition?.disclosures?.attempts ?? new Set();
+    setFocusedSend(null);
+    setExpandedPrompts(rememberedPosition?.disclosures?.prompts ?? new Set());
     setExpandedRunIds(paintedExpandedRunIds);
     setExpandedWorkGroupIds(paintedExpandedWorkGroupIds);
     setExpandedAttemptIds(paintedExpandedAttemptIds);
@@ -797,7 +829,38 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     revealedMessageId,
   });
-  const rows = useStableRows(rawRows, listIdentityKey);
+  const lastEntry = timelineEntries.at(-1);
+  const submittedMessageId =
+    lastEntry?.kind === "message" && lastEntry.optimistic ? lastEntry.message.id : anchorMessageId;
+  const prompts = projectPromptTurns(timelineEntries, rawRows, {
+    plans: promptDetails?.plans,
+    subagents: promptDetails?.subagents,
+    checkpoints: turnDiffSummaries,
+    runs: runsProp,
+    latestRun,
+    expanded: expandedPrompts,
+    expandedGroups: paintedExpandedWorkGroupIds,
+    submittedMessageId,
+    workflowOpening,
+    revealId: citedEntry?.id ?? (findActive ? activeFindMatch?.entryId : undefined),
+    keepVisible: (row, resolved) =>
+      row.kind === "worktree-setup" ||
+      row.kind === "context-compaction" ||
+      (row.kind === "work" &&
+        row.groupedEntries.some((entry) => entry.tone === "error" && !resolved.has(entry.id))),
+  });
+  if (
+    !identityChanged &&
+    submittedMessageId &&
+    submittedMessageId !== focusedSend &&
+    prompts.submittedPrompt
+  ) {
+    setFocusedSend(submittedMessageId);
+    setExpandedPrompts(new Set([prompts.submittedPrompt]));
+  } else if (!identityChanged && prompts.revealed && !expandedPrompts.has(prompts.revealed)) {
+    setExpandedPrompts(new Set(expandedPrompts).add(prompts.revealed));
+  }
+  const rows = useStableRows(prompts.rows, listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -879,7 +942,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
-  const minimapItems = deriveTimelineMinimapItems(rows);
+  const minimapItems = deriveTimelineMinimapItems(rows, rawRows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex = restoringThreadPosition
     ? (resolveTimelineOpeningTarget(rows, rememberedPosition, anchorLastUserMessage)?.index ?? -1)
@@ -908,6 +971,35 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // release follow where nothing listens.
   const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
+  const scrollToPrompt = (id: string) => {
+    const list = listRef.current;
+    const index = list?.getState().indexByKey(id);
+    if (index !== undefined) {
+      void list?.scrollToIndex({
+        index,
+        animated: !prefersReducedMotion,
+        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+      });
+    }
+  };
+  const onTogglePrompt = useStableCallback((id: string) => {
+    const next = new Set(expandedPrompts);
+    if (next.delete(id)) {
+      preserveDisclosurePosition(id, true);
+      setExpandedPrompts(next);
+      return;
+    }
+    navigateTimeline();
+    flushSync(() => setExpandedPrompts(next.add(id)));
+    scrollToPrompt(id);
+  });
+  const onPromptTop = useStableCallback((rowId: string) => {
+    const end = rows.findIndex((row) => row.id === rowId);
+    const header = rows.slice(0, end + 1).findLast((row) => row.promptTurn);
+    if (!header) return;
+    navigateTimeline();
+    scrollToPrompt(header.id);
+  });
   const restoreReady = restoringThreadPosition && rows.length > 0;
   const reportLeftEnd = useStableCallback(() => onIsAtEndChange(false));
   const [heldOpeningTarget, setHeldOpeningTarget] = useState<{
@@ -1164,6 +1256,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           scrollOffset: element.scrollTop,
           atEnd: isAtEnd,
           disclosures: {
+            prompts: expandedPrompts,
             runs: paintedExpandedRunIds,
             workGroups: paintedExpandedWorkGroupIds,
             attempts: paintedExpandedAttemptIds,
@@ -1189,7 +1282,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     historyControls?.gaps,
     rows,
     timelineRowHistoryEndOrdinal,
-    (row) => (row.kind === "turn-fold" && !row.expanded ? row.runId : undefined),
+    (row) =>
+      row.kind === "message" && row.promptTurn?.expanded === false
+        ? (row.message.runId ?? undefined)
+        : row.kind === "turn-fold" && !row.expanded
+          ? row.runId
+          : undefined,
   );
   const historyAutoLoadSuppressed =
     restoringThreadPosition ||
@@ -1516,6 +1614,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     timestampFormat,
     routeThreadKey,
     threadRef: citationThreadRef,
+    promptDiffReadOnly,
     readAloudEnabled: readAloudSettings.provider !== "off",
     markdownCwd,
     resolvedTheme,
@@ -1542,6 +1641,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     turnItemSource,
     workflowOpening,
     onForkFromRun,
+    onTogglePrompt,
+    onPromptTop,
+    resumableRunId,
+    onResumeRun,
     onToggleTurnFold,
     onToggleAttemptFold,
     onToggleWorkGroup,
@@ -2150,6 +2253,70 @@ function getItemType(item: MessagesTimelineRow) {
     : `message:${item.message.id}`;
 }
 
+function SteerMarker({ preview, inset }: { preview: string; inset: boolean }) {
+  const gt = useGT();
+  return (
+    <div
+      data-thread-find-ignore
+      className={cn(
+        "flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground",
+        inset ? "min-h-8 ps-1.5 pe-2.5" : "px-1 pb-3",
+      )}
+    >
+      <ActivityIconSlot>
+        <Redo2Icon className="text-primary" />
+      </ActivityIconSlot>
+      <span className="shrink-0 font-medium">
+        {gt({ context: "noun, a message that steers the running turn" })`Steer`}
+      </span>
+      <span className="ms-0.5 min-w-0 truncate">{preview}</span>
+    </div>
+  );
+}
+
+function FinalResponseHeading() {
+  const m = useMessages();
+  return (
+    <h4
+      data-thread-find-ignore
+      className="mx-1 mb-1 flex items-center gap-1.5 text-xs leading-5 font-medium text-muted-foreground"
+    >
+      <MessageSquareTextIcon aria-hidden className="size-3.5 text-primary" />
+      {m(finalResponseLabel)}
+    </h4>
+  );
+}
+
+// Virtualized rows can land on fractional pixels. The strips run 1px past the row to cover the
+// seam this leaves inside a card (index.css lets them paint there), so the panel color has to be
+// opaque. They sit behind the row, so only the part outside it shows.
+function activityPanelClass(part: TimelineRow["activityPart"]) {
+  const ends = part === "last" || part === "only";
+  return cn(
+    "mx-4 flow-root bg-(--activity-panel) px-1 [--activity-panel:color-mix(in_srgb,var(--foreground)_4%,var(--card))] dark:[--activity-panel:var(--background)]",
+    (part === "first" || part === "only") && "rounded-t-lg pt-1",
+    ends
+      ? "rounded-b-lg pb-1"
+      : "relative after:absolute after:inset-x-0 after:-bottom-px after:-z-1 after:h-0.5 after:bg-(--activity-panel)",
+  );
+}
+
+/** Lines row content up with the panel's icon column, or with its text column. */
+function activityContentClass(row: TimelineRow, workLog: boolean) {
+  if (workLog) return "ps-1 pe-2";
+  switch (row.kind) {
+    case "message":
+    case "assistant-meta":
+    case "sent-message":
+    case "viewed-images":
+      return "ps-8 pe-1.5 pb-2";
+    case "working":
+      return "ps-8 pe-1.5 py-1";
+    default:
+      return "px-1.5 pb-2";
+  }
+}
+
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
@@ -2165,29 +2332,56 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
     (row.kind === "work-toggle" || row.kind === "work-live" || row.kind === "thinking") &&
     row.expanded === true;
 
+  const inset = row.activityPart && !row.activityScreenshots;
+  // The answer's own action row holds the prompt's "Go to top" button.
+  const answerActions =
+    !row.activityPart &&
+    (row.kind === "assistant-meta" ||
+      (row.kind === "message" && row.message.role === "assistant" && row.showAssistantMeta));
+  // Disclosures bring their own padding, so their hover fill sits evenly inside the panel.
+  const activityDisclosure =
+    inset &&
+    (row.kind === "turn-fold" ||
+      row.kind === "attempt-fold" ||
+      (row.kind === "working" && row.agents !== undefined));
+  const spacing =
+    isWorkLogRow || isWorkLogEvent
+      ? undefined
+      : row.kind === "turn-fold" || row.kind === "working"
+        ? "pb-1.5"
+        : row.kind === "message" && row.groupedWithNext
+          ? "pb-1"
+          : (row.kind === "message" &&
+                row.message.role === "assistant" &&
+                !row.showAssistantMeta) ||
+              row.kind === "worktree-setup" ||
+              row.kind === "context-compaction" ||
+              row.kind === "event" ||
+              row.kind === "attempt-fold" ||
+              row.kind === "html-render" ||
+              row.kind === "sent-message" ||
+              row.kind === "home-widget" ||
+              row.kind === "mcp-app" ||
+              row.kind === "viewed-images"
+            ? "pb-2"
+            : "pb-4";
   return (
     <div
       className={cn(
-        isWorkLogRow || isWorkLogEvent
-          ? undefined
-          : row.kind === "turn-fold" || row.kind === "working"
-            ? "pb-1.5"
-            : row.kind === "message" && row.groupedWithNext
-              ? "pb-1"
-              : (row.kind === "message" &&
-                    row.message.role === "assistant" &&
-                    !row.showAssistantMeta) ||
-                  row.kind === "worktree-setup" ||
-                  row.kind === "context-compaction" ||
-                  row.kind === "event" ||
-                  row.kind === "attempt-fold" ||
-                  row.kind === "html-render" ||
-                  row.kind === "sent-message" ||
-                  row.kind === "home-widget" ||
-                  row.kind === "mcp-app" ||
-                  row.kind === "viewed-images"
-                ? "pb-2"
-                : "pb-4",
+        !row.promptPart && spacing,
+        row.promptPart && !row.promptTurn && !row.promptSteer && "pb-3",
+        row.promptPart &&
+          (row.promptPart === "first" || row.promptPart === "middle") &&
+          "relative before:absolute before:inset-x-0 before:-bottom-px before:-z-1 before:h-0.5 before:bg-card",
+        inset && (row.activityPart === "first" || row.activityPart === "middle") && "pb-0",
+        row.promptPart && "border-x border-border bg-card text-card-foreground",
+        row.promptPart && !inset && !row.promptTurn && !row.promptSteer && "px-3",
+        row.promptTurn && "group/prompt-row relative",
+        // The gallery can be the whole panel, in the prompt's or the steer's own row.
+        row.activityScreenshots && row.activityPart === "only" && "pb-3",
+        (row.promptPart === "first" || row.promptPart === "only") && "rounded-t-xl border-t",
+        (row.promptPart === "last" || row.promptPart === "only") && "mb-2 rounded-b-xl border-b",
+        row.promptTurn?.expanded === false && "border-0 bg-transparent",
         (row.kind === "message" && row.message.role === "assistant") ||
           row.kind === "assistant-meta"
           ? "group/assistant"
@@ -2200,47 +2394,80 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       }
       data-message-role={row.kind === "message" ? row.message.role : undefined}
     >
-      {isWorkLogRow ? (
-        <WorkLogBlock
-          continues={row.continuesWorkLog}
-          layout={
-            isExpandedToolGroup
-              ? "group-content"
-              : isExpandedToolGroupHeader
-                ? "group-header"
-                : "standalone"
-          }
-        >
-          {row.kind === "work" ? (
-            <WorkGroupSection
+      {row.promptTurn ? (
+        <PromptTurnHeader id={row.id} createdAt={row.createdAt} turn={row.promptTurn} />
+      ) : null}
+      {row.promptTurn?.expanded === false ? null : (
+        <div className={inset ? activityPanelClass(row.activityPart) : "contents"}>
+          {row.steerMarker !== undefined && row.kind !== "turn-fold" && (
+            <SteerMarker preview={row.steerMarker} inset={!!inset} />
+          )}
+          <div
+            className={
+              inset && !activityDisclosure
+                ? activityContentClass(row, isWorkLogRow || isWorkLogEvent)
+                : "contents"
+            }
+          >
+            {row.finalResponse && <FinalResponseHeading />}
+            {isWorkLogRow ? (
+              <WorkLogBlock
+                continues={row.continuesWorkLog}
+                layout={
+                  isExpandedToolGroup
+                    ? "group-content"
+                    : isExpandedToolGroupHeader
+                      ? "group-header"
+                      : "standalone"
+                }
+              >
+                {row.kind === "work" ? (
+                  <WorkGroupSection
+                    anchorKey={row.id}
+                    groupedEntries={row.groupedEntries}
+                    isExpandedToolGroup={row.isExpandedToolGroup}
+                    displayLabel={row.displayLabel}
+                  />
+                ) : null}
+                {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
+                {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
+                {row.kind === "thinking" ? <ThinkingTimelineRow row={row} /> : null}
+              </WorkLogBlock>
+            ) : null}
+            {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
+            {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
+            {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
+            {row.kind === "message" && row.message.role === "user" ? (
+              <UserMessageRow row={row} />
+            ) : null}
+            {row.kind === "message" && row.message.role === "assistant" ? (
+              <AssistantTimelineRow row={row} />
+            ) : null}
+            {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
+            {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
+            {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
+            {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
+            {row.kind === "home-widget" ? <HomeWidgetTimelineRow /> : null}
+            {row.kind === "viewed-images" ? <ViewedImages images={row.images} /> : null}
+            {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
+            {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
+            {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
+            {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}
+          </div>
+          {row.activityScreenshots && (
+            <ActivityScreenshotsRow
+              gallery={row.activityScreenshots}
               anchorKey={row.id}
-              groupedEntries={row.groupedEntries}
-              isExpandedToolGroup={row.isExpandedToolGroup}
-              displayLabel={row.displayLabel}
+              part={row.activityPart}
             />
-          ) : null}
-          {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
-          {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
-          {row.kind === "thinking" ? <ThinkingTimelineRow row={row} /> : null}
-        </WorkLogBlock>
-      ) : null}
-      {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
-      {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
-      {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
-      {row.kind === "message" && row.message.role === "user" ? <UserMessageRow row={row} /> : null}
-      {row.kind === "message" && row.message.role === "assistant" ? (
-        <AssistantTimelineRow row={row} />
-      ) : null}
-      {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
-      {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
-      {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
-      {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
-      {row.kind === "home-widget" ? <HomeWidgetTimelineRow /> : null}
-      {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
-      {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
-      {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
-      {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
-      {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}
+          )}
+        </div>
+      )}
+      {row.promptPart === "last" && !answerActions && (
+        <div className={cn("mt-2 flex", inset ? "px-2.5" : "-ms-0.5")}>
+          <PromptTopButton rowId={row.id} />
+        </div>
+      )}
     </div>
   );
 });
@@ -2384,12 +2611,20 @@ function useDeferredWorkLoading(
   return { loading, error, toggle };
 }
 
-function WorkHistorySkeleton() {
+function WorkHistorySkeleton({ inset }: { inset: boolean }) {
   const gt = useGT();
   return (
-    <div role="status" aria-label={gt`Loading work history`} className="space-y-2 px-1 pb-1 pt-3">
+    <div
+      role="status"
+      aria-label={gt`Loading work history`}
+      className={cn("space-y-2 px-1 pb-1 pt-3", inset && "ps-3 pe-2.5")}
+    >
       {[0, 1, 2].map((index) => (
-        <div key={index} className="flex items-center gap-2" aria-hidden="true">
+        <div
+          key={index}
+          className={cn("flex items-center gap-2", inset && "gap-3")}
+          aria-hidden="true"
+        >
           <Skeleton className="size-3 shrink-0" />
           <Skeleton
             shape="pill"
@@ -2401,29 +2636,89 @@ function WorkHistorySkeleton() {
   );
 }
 
+function ActivityScreenshotsRow({
+  gallery,
+  anchorKey,
+  part,
+}: {
+  part: TimelineRow["activityPart"];
+  gallery: ActivityScreenshots;
+  anchorKey: string;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const m = useMessages();
+  if (!ctx.threadRef) return null;
+  return (
+    <div className={activityPanelClass(part)}>
+      <WorkDisclosure
+        icon={<ImagesIcon />}
+        expanded={gallery.expanded}
+        onToggle={() => ctx.onToggleWorkGroup(gallery.groupId, anchorKey)}
+        agents={undefined}
+        label={
+          <>
+            {m(activityScreenshotsLabel)} · {gallery.images.length}
+          </>
+        }
+      />
+      {gallery.expanded && (
+        <div className="ps-8 pe-1.5 py-2">
+          <ViewedImages images={gallery.images} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-fold" }> }) {
   const ctx = use(TimelineRowCtx);
+  const label = workFoldLabel(row, useMessages());
   const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
     ctx.onToggleTurnFold(row.runId),
   );
 
   return (
-    <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
+    <div
+      className={cn(
+        "group/timeline-row",
+        !row.promptPart && "border-b border-border/60 py-1.5 pe-0.5",
+      )}
+    >
       <div className="relative flex items-center gap-1">
         <WorkDisclosure
+          icon={
+            row.promptPart &&
+            (row.steerMarker !== undefined ? (
+              <Redo2Icon className="text-primary" />
+            ) : (
+              <TerminalIcon />
+            ))
+          }
+          detail={
+            row.steerMarker !== undefined && (
+              <span
+                data-thread-find-ignore
+                className="ms-0.5 min-w-0 truncate font-normal text-muted-foreground"
+              >
+                {row.steerMarker}
+              </span>
+            )
+          }
           expanded={row.expanded}
           loading={loading}
           onToggle={toggle}
           agents={row.agents}
-          label={error ? `${row.label} · ${error}` : row.label}
+          label={error ? `${label} · ${error}` : label}
         />
-        <TimelineRowTimestamp
-          createdAt={row.createdAt}
-          timestampFormat={ctx.timestampFormat}
-          className="ms-auto"
-        />
+        {!row.promptPart && (
+          <TimelineRowTimestamp
+            createdAt={row.createdAt}
+            timestampFormat={ctx.timestampFormat}
+            className="ms-auto"
+          />
+        )}
       </div>
-      {loading ? <WorkHistorySkeleton /> : null}
+      {loading ? <WorkHistorySkeleton inset={!!row.activityPart} /> : null}
     </div>
   );
 }
@@ -2437,7 +2732,12 @@ function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "at
   const Chevron = row.expanded ? ChevronDownIcon : ChevronRightIcon;
 
   return (
-    <div className="border-b border-border/60 pb-1 pe-0.5">
+    <div
+      className={cn(
+        !row.activityPart && "pb-1 pe-0.5",
+        !row.promptPart && "border-b border-border/60",
+      )}
+    >
       <button
         type="button"
         aria-expanded={row.expanded}
@@ -2447,7 +2747,10 @@ function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "at
         aria-busy={loading}
         aria-label={error ? undefined : row.label}
         aria-describedby={error ? undefined : reasonId}
-        className="flex w-full cursor-pointer select-none flex-wrap items-center gap-x-2.5 rounded-md p-1 text-start text-sm leading-relaxed text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        className={cn(
+          "flex w-full cursor-pointer select-none flex-wrap items-center gap-x-2.5 rounded-md p-1 text-start text-sm leading-relaxed text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+          row.activityPart && cn(ACTIVITY_DISCLOSURE_CLASS_NAME, "ps-9"),
+        )}
       >
         <span className="flex min-w-0 items-center gap-1 wrap-anywhere">
           {row.label}
@@ -2460,7 +2763,7 @@ function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "at
           </span>
         )}
       </button>
-      {loading ? <WorkHistorySkeleton /> : null}
+      {loading ? <WorkHistorySkeleton inset={!!row.activityPart} /> : null}
     </div>
   );
 }

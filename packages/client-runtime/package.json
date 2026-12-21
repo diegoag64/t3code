@@ -468,6 +468,10 @@
       "types": "./src/state/runtime.ts",
       "default": "./src/state/runtime.ts"
     },
+    "./state/prompt-title-backfill": {
+      "types": "./src/state/promptTitleBackfill.ts",
+      "default": "./src/state/promptTitleBackfill.ts"
+    },
     "./state/usage": {
       "types": "./src/state/usage.ts",
       "default": "./src/state/usage.ts"
@@ -675,6 +679,10 @@
     "./work-log/item-detail": {
       "types": "./src/work-log/itemDetail.ts",
       "default": "./src/work-log/itemDetail.ts"
+    },
+    "./work-log/prompt-turns": {
+      "types": "./src/work-log/promptTurns.ts",
+      "default": "./src/work-log/promptTurns.ts"
     },
     "./work-log/thread-feed": {
       "types": "./src/work-log/threadFeed.ts",

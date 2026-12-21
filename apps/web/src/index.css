@@ -2921,3 +2921,9 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* LegendList gives each row paint containment, which clips the strips that cover the seam
+   between two rows of a prompt card. Let them paint 1px past the row. */
+.messages-timeline-scroll > .legend-list-content-container > div > div {
+  overflow-clip-margin: 1px;
+}

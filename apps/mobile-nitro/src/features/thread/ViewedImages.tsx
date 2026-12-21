@@ -1,3 +1,7 @@
+import {
+  activityScreenshotsLabel,
+  type ActivityScreenshot,
+} from "@t3tools/client-runtime/work-log/prompt-turns";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveViewedImageAsset } from "@t3tools/client-runtime/work-log/presentation";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
@@ -72,13 +76,18 @@ export function displaySize(width: number, source: ImageDimensions | undefined) 
 
 export function ViewedImage(props: {
   readonly environmentId: EnvironmentId;
-  readonly asset: NonNullable<ReturnType<typeof resolveViewedImageAsset>>;
+  readonly asset:
+    | NonNullable<ReturnType<typeof resolveViewedImageAsset>>
+    | (Extract<ActivityScreenshot, { resource: unknown }> & { srcFragment: string });
   readonly width: number;
 }) {
   const theme = useTheme();
   const m = useMessages();
   const state = useAssetUrlState(props.environmentId, props.asset.resource);
-  const cacheKey = `${props.environmentId}:${props.asset.resource.path}`;
+  const { resource } = props.asset;
+  const path =
+    resource._tag === "media-file" ? resource.path : resource.itemId + ":" + resource.index;
+  const cacheKey = `${props.environmentId}:${path}`;
   if (state._tag === "Success" && state.imageDimensions !== undefined) {
     rememberImageDimensions(cacheKey, state.imageDimensions);
   }
@@ -105,7 +114,7 @@ export function ViewedImage(props: {
   return (
     <Image
       image={
-        /\.svg$/i.test(props.asset.resource.path)
+        /\.svg$/i.test(path)
           ? svgImageLoaderFor(url, SVG_THUMBNAIL_PIXEL_SIZE)
           : imageLoaderFor(url)
       }
@@ -119,7 +128,7 @@ export function ViewedImage(props: {
 /** apps/mobile's viewed-images row: images a tool read, two to a row. */
 export function ViewedImages(props: {
   readonly threadRef: ScopedThreadRef;
-  readonly images: ReadonlyArray<{ readonly path: string; readonly pending: boolean }>;
+  readonly images: readonly ActivityScreenshot[];
 }) {
   const theme = useTheme();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
@@ -131,15 +140,25 @@ export function ViewedImages(props: {
   );
   const workspaceRoot = worktreePath ?? project?.workspaceRoot ?? null;
   const width = Math.floor((useTimelineEmbedWidth() - GAP) / 2);
-  const resolved = props.images.map((entry) => ({
-    ...entry,
-    asset: entry.pending ? null : resolveViewedImageAsset(entry.path, { threadId, workspaceRoot }),
-  }));
-  const galleryItems: ReadonlyArray<ImageGalleryItem> = resolved.flatMap((entry) =>
-    entry.asset !== null && !/\.svg$/i.test(entry.path)
-      ? [{ title: fileBasename(entry.path), resource: entry.asset.resource }]
-      : [],
-  );
+  const m = useMessages();
+  const galleryItems: ImageGalleryItem[] = [];
+  const resolved = props.images.map((entry) => {
+    const path =
+      "resource" in entry ? entry.resource.itemId + ":" + entry.resource.index : entry.path;
+    const pending = "pending" in entry && entry.pending;
+    const asset =
+      "resource" in entry
+        ? { resource: entry.resource, srcFragment: "" }
+        : pending
+          ? null
+          : resolveViewedImageAsset(path, { threadId, workspaceRoot });
+    const title = "resource" in entry ? m(activityScreenshotsLabel) : fileBasename(path);
+    const galleryIndex =
+      asset && !/\.svg$/i.test(path)
+        ? galleryItems.push({ title, resource: asset.resource }) - 1
+        : -1;
+    return { path, asset, pending, title, galleryIndex };
+  });
   return (
     <View
       layout={{
@@ -151,17 +170,7 @@ export function ViewedImages(props: {
         paddingBottom: 8,
       }}
     >
-      {resolved.map(({ path, pending, asset }) => {
-        const galleryIndex =
-          asset === null
-            ? -1
-            : galleryItems.findIndex(
-                (item) =>
-                  "resource" in item &&
-                  item.resource._tag === asset.resource._tag &&
-                  "path" in item.resource &&
-                  item.resource.path === asset.resource.path,
-              );
+      {resolved.map(({ path, pending, asset, title, galleryIndex }) => {
         return (
           <View key={path} layout={{ width }}>
             {asset !== null ? (
@@ -172,14 +181,14 @@ export function ViewedImages(props: {
                   } else if (galleryItems.length > 1 && galleryIndex >= 0) {
                     openImagePreview(navigation, {
                       environmentId,
-                      title: fileBasename(path),
+                      title,
                       items: galleryItems,
                       initialIndex: galleryIndex,
                     });
                   } else {
                     openImagePreview(navigation, {
                       environmentId,
-                      title: fileBasename(path),
+                      title,
                       resource: asset.resource,
                     });
                   }

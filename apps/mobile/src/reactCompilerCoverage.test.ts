@@ -177,9 +177,9 @@ describe("React Compiler coverage", () => {
   // The compiler once silently dropped this cache, so every
   // ThreadFeed render rebuilt the feed and handed LegendList a new data array.
   it("caches the thread feed derivation", () => {
-    expect(
-      compilerCachedCalls("src/features/threads/ThreadFeed.tsx", "deriveThreadFeedPresentation"),
-    ).toEqual([true]);
+    const file = "src/features/threads/ThreadFeed.tsx";
+    expect(compilerCachedCalls(file, "deriveThreadFeedPresentation")).toEqual([true]);
+    expect(compilerCachedCalls(file, "projectPromptTurns")).toEqual([true]);
   });
 
   // The compiler once silently dropped these caches, so the new-task context

@@ -1,3 +1,9 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  createPromptTitleBackfill,
+  promptBackfillLabels,
+  promptTitlesLabel,
+} from "@t3tools/client-runtime/state/prompt-title-backfill";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
@@ -19,7 +25,7 @@ import {
 } from "@t3tools/contracts";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -424,6 +430,16 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   </SettingsSection>
                 )}
+                {!projectSelected &&
+                  targets.map(({ environment }) =>
+                    environment.serverConfig.environment.capabilities.promptTitleBackfill ? (
+                      <PromptTitles
+                        key={environment.environmentId}
+                        environmentId={environment.environmentId}
+                        label={environment.label}
+                      />
+                    ) : null,
+                  )}
                 <SettingsSection title={gt`Preview browser`}>
                   <SettingsSwitchRow
                     icon="globe"
@@ -841,3 +857,40 @@ function ManagedPolicyNotice(props: { readonly targets: readonly ScopedMobileSet
     </Text>
   );
 }
+
+function PromptTitles({ environmentId, label }: { environmentId: EnvironmentId; label: string }) {
+  const m = useMessages();
+  const allowed = useAtomValue(serverEnvironment.promptTitleBackfill.permissionAtom(environmentId));
+  const send = useAtomCommand(serverEnvironment.promptTitleBackfill, { reportFailure: false });
+  const [controller] = useState(() =>
+    createPromptTitleBackfill((input) => send({ environmentId, input })),
+  );
+  const view = useSyncExternalStore(
+    allowed ? controller.subscribe : disabledSubscription,
+    controller.getSnapshot,
+  );
+  const info = promptBackfillLabels(view, m);
+  if (!allowed) return null;
+  const title = m(promptTitlesLabel) + " · " + label;
+  return (
+    <SettingsSection title={title}>
+      <SettingsRow
+        icon="text.bubble"
+        label={info.label}
+        value={info.description}
+        valuePosition="below"
+        disabled={info.disabled}
+        onPress={() => void controller.run(info.action)}
+      />
+      {info.cancel && (
+        <SettingsRow
+          icon="xmark.circle"
+          label={info.cancel}
+          disabled={info.disabled}
+          onPress={() => void controller.run("cancel")}
+        />
+      )}
+    </SettingsSection>
+  );
+}
+const disabledSubscription = () => () => {};

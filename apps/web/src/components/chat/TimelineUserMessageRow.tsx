@@ -96,6 +96,7 @@ import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
 import { useTallEnoughToFold } from "./useTallEnoughToFold";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import {
+  ActivityIconSlot,
   MESSAGE_HEADING_LEVEL,
   MessageAuthorHeading,
   OwnerMessageAuthorContext,
@@ -406,7 +407,7 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
         toEnvironmentId={ctx.activeThreadEnvironmentId}
       />
     ) : null;
-  return (
+  const content = (
     <>
       {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}
       {specialRow ? (
@@ -421,6 +422,16 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
       )}
     </>
   );
+  if (!row.promptPart || row.promptTurn?.titleIsPrompt) return content;
+  if (row.promptSteer)
+    return (
+      <div className="px-4 pb-3">
+        <div className="rounded-lg bg-primary/8 py-2 ps-10 pe-3.5 dark:bg-primary/15">
+          {content}
+        </div>
+      </div>
+    );
+  return <div className="px-4 pb-3">{content}</div>;
 }
 
 /**
@@ -476,7 +487,8 @@ function AutomationMessageRow({
 }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
+  const [open, setExpanded] = useState(false);
+  const expanded = !!row.promptPart || open;
   const revealRef = findRevealRef(() => setExpanded(true));
   const { text, scheduledTaskId } = resolveUserMessagePresentation(row.message);
   const summary =
@@ -493,10 +505,12 @@ function AutomationMessageRow({
     <div className="group flex flex-col items-end gap-1" data-user-message-attribution="automation">
       {row.message.inputIntent === "steer" ||
       row.message.inputIntent === "promoted_queued_to_steer" ? (
-        <UserMessageIntentMarker
-          intent={row.message.inputIntent}
-          unread={row.projectedItem?.item.status === "pending"}
-        />
+        <div className={cn(row.promptSteer && "w-full")}>
+          <UserMessageIntentMarker
+            intent={row.message.inputIntent}
+            unread={row.projectedItem?.item.status === "pending"}
+          />
+        </div>
       ) : null}
       <div
         className={cn(
@@ -507,21 +521,28 @@ function AutomationMessageRow({
         data-user-message-bubble=""
       >
         <MessageAuthorHeading>{gt`Automation`}</MessageAuthorHeading>
-        <FoldedMessageHeader
-          icon={CalendarClockIcon}
-          label={gt`Automation`}
-          fitLabel
-          summary={summary}
-          expanded={expanded}
-          onToggle={() => setExpanded((value) => !value)}
-        />
+        {row.promptPart ? (
+          <div className="truncate px-3 py-2 text-xs font-medium">{summary}</div>
+        ) : (
+          <FoldedMessageHeader
+            icon={CalendarClockIcon}
+            label={gt`Automation`}
+            fitLabel
+            summary={summary}
+            expanded={expanded}
+            onToggle={() => setExpanded((value) => !value)}
+          />
+        )}
         {bodyMounted ? (
           <div className={FOLDED_BODY_CLIP_CLASS_NAME}>
             {/* `beforematch` does not bubble, so the reveal listener sits on the hidden fold itself. */}
             <div
               ref={revealRef}
               hidden={!expanded}
-              className={cn("px-3 pb-3", !ctx.findActive && "max-h-96 overflow-auto")}
+              className={cn(
+                "px-3 pb-3",
+                !row.promptPart && !ctx.findActive && "max-h-96 overflow-auto",
+              )}
               data-thread-find-text="true"
             >
               <UserMessageBody text={text} skills={ctx.skills} markdownCwd={ctx.markdownCwd} />
@@ -543,11 +564,13 @@ function AutomationMessageRow({
                 <T>Open automation</T>
               </Link>
             ) : null}
-            <TimelineRowTimestamp
-              createdAt={row.message.createdAt}
-              timestampFormat={ctx.timestampFormat}
-              alwaysVisible
-            />
+            {!row.promptPart && (
+              <TimelineRowTimestamp
+                createdAt={row.message.createdAt}
+                timestampFormat={ctx.timestampFormat}
+                alwaysVisible
+              />
+            )}
             <div className="flex items-center gap-0.5">
               {typeof revertTurnCount === "number" && (
                 <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
@@ -688,10 +711,14 @@ function UserTimelineRow({
     use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
   const author = userMessage.attribution === "t3code" ? "T3 Code" : ownerAuthor;
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
-  const folded = userMessage.attribution === "agent";
+  const fromAgent = userMessage.attribution === "agent";
+  const folded = fromAgent && !row.promptPart;
   const [expanded, setExpanded] = useState(false);
   const revealFoldRef = findRevealRef(() => setExpanded(true));
-  const senderShellTitle = useQuietThreadShellSelector(folded ? senderRef : null, selectShellTitle);
+  const senderShellTitle = useQuietThreadShellSelector(
+    fromAgent ? senderRef : null,
+    selectShellTitle,
+  );
   const senderTitle = senderShellTitle || row.message.linkedSender?.title.trim();
   const senderLabel =
     senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
@@ -1067,7 +1094,10 @@ function UserTimelineRow({
 
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
-  const floatActions = row.groupedWithNext === true && !coarsePointer;
+  const inlineActions =
+    (row.promptTurn || row.promptSteer) && !note && !row.message.attachments?.length;
+  const floatActions =
+    !row.promptTurn && !row.promptSteer && row.groupedWithNext === true && !coarsePointer;
   const messageActions = (
     <div
       className={cn(
@@ -1075,7 +1105,7 @@ function UserTimelineRow({
         floatActions ? "flex-wrap" : "shrink-0",
       )}
     >
-      {folded && senderRef && canOpenSender ? (
+      {fromAgent && senderRef && canOpenSender ? (
         <InlineButton
           onClick={() => ctx.onOpenThread(senderRef.threadId, senderRef.environmentId)}
           tone="muted"
@@ -1083,18 +1113,20 @@ function UserTimelineRow({
           <T>Open thread</T>
         </InlineButton>
       ) : null}
-      <SharedTooltipTrigger
-        render={<p className="text-muted-foreground text-xs tabular-nums" />}
-        label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
-      >
-        {formatDayAwareTimestamp(
-          row.message.createdAt,
-          ctx.timestampFormat,
-          undefined,
-          undefined,
-          m,
-        )}
-      </SharedTooltipTrigger>
+      {!row.promptPart && (
+        <SharedTooltipTrigger
+          render={<p className="text-muted-foreground text-xs tabular-nums" />}
+          label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
+        >
+          {formatDayAwareTimestamp(
+            row.message.createdAt,
+            ctx.timestampFormat,
+            undefined,
+            undefined,
+            m,
+          )}
+        </SharedTooltipTrigger>
+      )}
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
         {typeof revertTurnCount === "number" && (
           <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
@@ -1123,12 +1155,27 @@ function UserTimelineRow({
       </div>
     </div>
   );
+  if (row.promptTurn?.titleIsPrompt) {
+    return (
+      <>
+        <MessageAuthorHeading>{fromAgent ? senderLabel : author}</MessageAuthorHeading>
+        <div className="relative">
+          <div className="absolute end-3 bottom-2 flex items-center opacity-0 group-hover/prompt-row:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+            {messageActions}
+          </div>
+        </div>
+        {note}
+        <UserMessageProjectedStatus row={row} />
+      </>
+    );
+  }
   const footerActions =
     !folded || expanded ? (
       <div
         className={cn(
           "flex justify-end",
           note ? "max-w-full shrink-0" : "w-full max-w-[80%] pe-1",
+          inlineActions && "ms-auto w-auto pe-0",
           floatActions && "@min-[37rem]:hidden",
           ACTIONS_REVEAL_CLASS_NAME,
         )}
@@ -1138,8 +1185,13 @@ function UserTimelineRow({
     ) : null;
   return (
     <div
-      className="group @container flex flex-col items-end gap-1"
-      data-user-message-attribution={folded ? "agent" : undefined}
+      className={cn(
+        "group @container flex flex-col items-end gap-1",
+        row.promptSteer && "items-start gap-0",
+        inlineActions && "flex-row flex-wrap items-start gap-x-2",
+        inlineActions && row.promptTurn && "flex-nowrap",
+      )}
+      data-user-message-attribution={fromAgent ? "agent" : undefined}
     >
       {userMessage.attribution === "t3code" ? (
         <p
@@ -1157,11 +1209,13 @@ function UserTimelineRow({
       ) : null}
       {(row.message.inputIntent === "steer" ||
         row.message.inputIntent === "promoted_queued_to_steer") &&
-      !row.continuesSteer ? (
-        <UserMessageIntentMarker
-          intent={row.message.inputIntent}
-          unread={row.projectedItem?.item.status === "pending"}
-        />
+      (!row.continuesSteer || row.promptSteer) ? (
+        <div className={cn(row.promptSteer && "w-full")}>
+          <UserMessageIntentMarker
+            intent={row.message.inputIntent}
+            unread={row.projectedItem?.item.status === "pending"}
+          />
+        </div>
       ) : null}
       {mediaAboveText ? (
         <div className="flex max-w-[80%] justify-end">
@@ -1194,19 +1248,25 @@ function UserTimelineRow({
             : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
           !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
           folded && expanded && "w-full",
+          (row.promptTurn || row.promptSteer) &&
+            "w-full max-w-full bg-transparent p-0 text-card-foreground",
+          inlineActions && "w-auto flex-1",
         )}
         data-user-message-bubble=""
       >
         {/* Outside the fold so a collapsed message still has a heading to navigate to. */}
         {mediaAboveText || filesAboveText ? null : (
           <MessageAuthorHeading>
-            {folded
+            {fromAgent
               ? senderLabel
               : userMessage.guestName === undefined
                 ? author
                 : gt`${{ name: userMessage.guestName }} (guest)`}
           </MessageAuthorHeading>
         )}
+        {fromAgent && row.promptPart && senderTitle ? (
+          <div className="mb-1 text-xs font-medium">{senderTitle}</div>
+        ) : null}
         {folded ? (
           <FoldedMessageHeader
             icon={MessagesSquareIcon}
@@ -1226,7 +1286,7 @@ function UserTimelineRow({
               dir={markdownProseDirection(resolvedContext.text)}
               className={cn(
                 folded && "px-3 pb-3",
-                folded && !ctx.findActive && "max-h-96 overflow-auto",
+                folded && !row.promptPart && !ctx.findActive && "max-h-96 overflow-auto",
               )}
             >
               {!mediaAboveText && mediaBlock}
@@ -1358,7 +1418,7 @@ function UserTimelineRow({
                     renderContextReference={renderContextReference}
                     skills={ctx.skills}
                     markdownCwd={ctx.markdownCwd}
-                    collapsible={!folded}
+                    collapsible={!folded && !row.promptTurn && !row.promptSteer}
                   />
                 </div>
               )}
@@ -1404,7 +1464,7 @@ function UserMessageIntentMarker({
     <SharedTooltipTrigger
       render={
         <div
-          className="me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground"
+          className="-ms-7.5 flex items-center gap-1.5 text-xs leading-5 font-medium text-muted-foreground"
           data-user-message-intent={intent}
         />
       }
@@ -1416,7 +1476,9 @@ function UserMessageIntentMarker({
             : gt`Steered the active turn`
       }
     >
-      <Redo2Icon aria-hidden="true" className="size-3" />
+      <ActivityIconSlot>
+        <Redo2Icon className="text-primary" />
+      </ActivityIconSlot>
       {unread
         ? gt`Steer · waiting to be read`
         : gt({ context: "noun, a message that steers the running turn" })`Steer`}

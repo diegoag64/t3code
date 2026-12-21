@@ -374,7 +374,7 @@ it.each(["new", "existing"] as const)(
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByText("Sending once image is ready")).toBeVisible();
     await router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
-    await expect.element(page.getByText(`Answer 0 for upload-wait-other-${kind}.`)).toBeVisible();
+    await expect.element(page.getByText(`upload-wait-other-${kind}: question 0`)).toBeVisible();
 
     compressed.resolve();
     await vi.waitFor(() => {
@@ -412,7 +412,7 @@ it("a file picked after the phone composer collapses still attaches", async () =
   });
   using _uploads = acceptAttachmentUploads();
   const editor = page.getByTestId("composer-editor");
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   await userEvent.click(editor);
   await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
   const input = document.querySelector<HTMLInputElement>(
@@ -529,7 +529,7 @@ it("a rejected send leaves the timeline when a new draft was typed meanwhile", a
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
 
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);
@@ -631,7 +631,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
     router: false,
   });
   using _uploads = acceptAttachmentUploads();
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
 
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
   const image = page.getByRole("img", { name: "shot.png" });
@@ -674,6 +674,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   );
 
   // A reply alone is enough to send.
+  await page.getByText(`${thread.id}: question 0`).first().click();
   await page.getByRole("button", { name: "Reply to this response" }).first().click();
   await userEvent.click(editor);
   await insertText("/side ");
@@ -722,7 +723,7 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   const prompt = "/side what is this?";
   useComposerDraftStore.getState().setPrompt(threadRef, prompt);
 
@@ -761,7 +762,7 @@ it("returns focus to the pop-out composer when one of its menus closes", async (
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
 
   expect(await openThreadPopout(threadRef, () => import("./threadPopoutChat"))).toBe(true);
   const popoutWindow = threadPopoutWindow(threadRef)!;
@@ -839,10 +840,18 @@ it("copies selected Markdown and user context chips in a thread pop-out", async 
     router: false,
   });
   const answer = `Answer 0 for ${thread.id}.`;
-  await expect.element(page.getByText(answer)).toBeVisible();
+  await expect.element(page.getByText(/^Check .* please$/)).toBeVisible();
 
   expect(await openThreadPopout(threadRef, () => import("./threadPopoutChat"))).toBe(true);
   const popout = threadPopoutWindow(threadRef)!.document;
+  const prompt = await vi.waitFor(() => {
+    const button = [...popout.querySelectorAll("button")].find((b) =>
+      b.textContent?.startsWith("Check "),
+    );
+    expect(button).toBeDefined();
+    return button!;
+  });
+  if (prompt.getAttribute("aria-expanded") === "false") act(() => prompt.click());
   const paragraph = await vi.waitFor(() => {
     const match = [...popout.querySelectorAll("p")].find((p) => p.textContent === answer);
     expect(match).toBeDefined();
@@ -966,7 +975,7 @@ it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone 
     router: false,
   });
 
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   // Collapsed phone composer surfaces the suggestion before expanding.
   await expect
     .element(page.getByRole("button", { name: "Expand composer" }))
@@ -1001,7 +1010,7 @@ it("pastes oversized local files as path chips in full access and keeps the limi
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
   await userEvent.click(editor);
   await insertText("extract this OLD please");
@@ -1240,7 +1249,7 @@ it("a sent message keeps its prompt in the saved draft until its file finishes u
   // The upload never finishes, as on a slow link when the page reloads.
   using _send = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(() => {});
   const editor = page.getByTestId("composer-editor");
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   await userEvent.click(editor);
   const input = document.querySelector<HTMLInputElement>(
     'form[data-chat-composer-form] input[type="file"]',
@@ -1307,7 +1316,7 @@ it("recovers a saved voice recording from IndexedDB when reloaded mid-upload", a
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
 
   await vi.waitFor(() => {
     const recovered = useComposerDraftStore.getState().getComposerDraft(threadRef)?.files[0];
@@ -1421,9 +1430,9 @@ it("/fork in an embedded side chat forks from its last completed response", asyn
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 0 for ${parent.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${parent.id}: question 0`)).toBeVisible();
   act(() => useRightPanelStore.getState().openThread(parentRef, sideChat.id));
-  await expect.element(page.getByText(`Answer 0 for ${sideChat.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${sideChat.id}: question 0`)).toBeVisible();
 
   const sideEditor = page.getByTestId("side-thread-pane").getByTestId("composer-editor");
   await userEvent.click(sideEditor);
@@ -1444,4 +1453,36 @@ it("/fork in an embedded side chat forks from its last completed response", asyn
     .element(page.getByRole("textbox", { name: `Message ${sideChat.title} fork`, exact: true }))
     .toBeVisible();
   expect(readComposerDraftPrompt(sideChatRef)).toBe("");
+});
+
+it("opens only the new prompt while the server is still acknowledging a send", async () => {
+  await page.viewport(1240, 860);
+  const thread = threadWithHistory("follow-send", 16);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    holdCommand: (command) => command.type === "message.dispatch",
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const previous = page.getByRole("button", { name: /follow-send: question 15/ });
+  await expect.element(previous).toBeVisible();
+  await previous.click();
+  await expect.element(previous).toHaveAttribute("aria-expanded", "true");
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await insertText("Check the sidebar on narrow screens");
+  await userEvent.keyboard("{Enter}");
+  const sent = page.getByRole("button", { name: /Check the sidebar on narrow screens/ });
+  await expect.element(sent).toHaveAttribute("aria-expanded", "true");
+  await expect.element(previous).toHaveAttribute("aria-expanded", "false");
+  await expect.element(sent).toBeInViewport();
+  await sent.click();
+  await expect.element(sent).toHaveAttribute("aria-expanded", "false");
+  await rejectPendingCommand("Send cancelled");
 });

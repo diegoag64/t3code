@@ -42,6 +42,18 @@ export function limitTitleMessage(text: string, budget: number): string {
   return `${text.slice(0, head)}${TRUNCATED}${tail > 0 ? text.slice(-tail) : ""}`;
 }
 
+export function promptTitleReply(text: string) {
+  const prose = text.replace(
+    /(?:`{3}[\s\S]*?(?:`{3}|$)|~{3}[\s\S]*?(?:~{3}|$)|<t3_context\b[\s\S]*$)/gu,
+    " ",
+  );
+  const plain = assistantCitationsToPlainText(limitTitleMessage(prose, 8_000))
+    .replace(/\[([^\][]+)\]\([^)]+\)/gu, "$1")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return limitTitleMessage(plain, 640) || undefined;
+}
+
 export function formatThreadTitleContext(messages: ReadonlyArray<ThreadTitleMessage>) {
   const sections = messages.flatMap((source, index) => {
     const message = isAttachmentOnlyBootstrapPrompt(source.text) ? { ...source, text: "" } : source;

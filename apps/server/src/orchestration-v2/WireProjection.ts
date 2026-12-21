@@ -20,11 +20,13 @@ import {
   dedupeTurnItemBodies,
 } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as Predicate from "effect/Predicate";
+import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@t3tools/shared/mcpApp";
 import {
   commandIndicatesFailure,
   compactDynamicToolOutput,
   omitToolOutputImageData,
+  toolOutputImageBlocks,
   toolOutputImages,
 } from "@t3tools/shared/toolOutput";
 
@@ -508,9 +510,14 @@ function projectTurnItemForWireBase(item: OrchestrationV2TurnItem): Orchestratio
     case "dynamic_tool": {
       const { output: rawOutput, ...projected } = item;
       const output = compactDynamicToolOutput(rawOutput, item.toolName);
+      const imageCount =
+        rawOutput && typeof rawOutput === "object" && !viewedImagePreviewPath(item.viewedImagePath)
+          ? toolOutputImageBlocks(rawOutput).length
+          : 0;
       return {
         ...projected,
         input: summarizeDynamicValue(item.input),
+        ...(imageCount ? { outputImageCount: imageCount } : {}),
         ...(output === undefined ? {} : { output }),
         ...(hasDynamicValue(rawOutput) ? { outputOmitted: true } : {}),
       };

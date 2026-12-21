@@ -1,4 +1,7 @@
 {
+  "94d8a88d0fc73f8c": "Capturas de tela da atividade",
+  "737f8b985cbdb51f": "Resposta final",
+  "d3e3d07f2bc362ec": "Ir para o topo",
   "50b334d6f70f8d11": "Áudio original",
   "e5b62c3f63ffccc9": "Anexe a gravação sem transcrevê-la quando o modelo aceitar áudio.",
   "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",
@@ -7964,6 +7967,7 @@
   "bebcd316dae945d9": "Isto remove apenas as entradas do projeto, não os arquivos no disco.",
   "35dbd4fa0d95b57e": "As outras entradas deste projeto agrupado não são afetadas.",
   "0e54bead1984a4c7": "Esta ação não pode ser desfeita.",
+  "6943739a1a27dfea": "Gerar títulos de prompts sem título",
   "fc2ffe5f298d89fa": "Esta sessão do ambiente não é mais válida (invalid_credential). Atualize a página ou feche e reabra o T3 Code.",
   "f35ed412353e4761": "O ambiente não respondeu à solicitação do PR.",
   "fbd8f6c6e68baa18": "O ambiente foi removido.",
@@ -8084,6 +8088,11 @@
   "8f87dd57633cf866": "Precisa de aprovação",
   "775c4a4f12684201": "Precisa da sua resposta",
   "7648cd8201317d85": "Falhou",
+  "4eb25bc3d82a2698": "Não foi possível atualizar os títulos dos prompts.",
+  "98b6b52495efbeee": "Prompts a enviar ao seu modelo de geração de texto",
+  "1d79168706536e87": "Verificando conversas ativas…",
+  "60ce0a111192e12c": "Não há prompts sem título.",
+  "2f1e616e470e995c": "Veja os prompts sem título nas conversas ativas. A geração de títulos usa o modelo selecionado.",
   "cfc3f175863ddf0f": "Parado",
   "914c456caa0095e0": ["Carregando plugins do ", ["provider"]],
   "51922e4821d3a5fd": ["Iniciando servidores MCP do ", ["provider"]],
@@ -8565,6 +8574,10 @@
       }
     ]
   ],
+  "2511766c65226760": "Preparando",
+  "5fd3e9d8430ef53c": "Na fila",
+  "922f4614ca502f81": "Revertido",
+  "890ddef5d8aef64e": "Com instruções adicionais",
   "e8f8c6d9d4065968": [
     [
       "status",
@@ -13957,6 +13970,10 @@
   "ee5965c6551e270b": "Ir para o trecho atual",
   "da71f3e542e592d1": "Preparando a leitura",
   "93efe2d31392f93f": "Pausada",
+  "aeb51aa3b9fc980f": "Pausando…",
+  "bd8e9c930c1db420": "Gerando títulos…",
+  "74b657a4df0303a1": "Gerar títulos",
+  "a375dcd0b23c850d": "Prévia",
   "1651b2b4470b3502": "Lendo em voz alta",
   "49c5e715b09877f2": ["Velocidade de reprodução: ", ["speed"], "×"],
   "60170ec8d73e9796": "Velocidade de reprodução",

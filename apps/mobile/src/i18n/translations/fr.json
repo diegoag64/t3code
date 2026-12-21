@@ -1,4 +1,7 @@
 {
+  "94d8a88d0fc73f8c": "Captures d’écran de l’activité",
+  "737f8b985cbdb51f": "Réponse finale",
+  "d3e3d07f2bc362ec": "Aller en haut",
   "50b334d6f70f8d11": "Audio brut",
   "e5b62c3f63ffccc9": "Joignez un enregistrement sans le transcrire si le modèle accepte les fichiers audio.",
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",
@@ -8011,6 +8014,7 @@
   "bebcd316dae945d9": "Cela retire uniquement les entrées de projet, pas les fichiers sur le disque.",
   "35dbd4fa0d95b57e": "Les autres entrées de ce projet regroupé ne sont pas affectées.",
   "0e54bead1984a4c7": "Cette action est irréversible.",
+  "6943739a1a27dfea": "Générer les titres manquants des requêtes",
   "fc2ffe5f298d89fa": "Cette session d’environnement n’est plus valide (invalid_credential). Actualisez la page ou quittez et rouvrez T3 Code.",
   "f35ed412353e4761": "L’environnement n’a pas répondu à la requête de PR.",
   "fbd8f6c6e68baa18": "L’environnement a été supprimé.",
@@ -8131,6 +8135,11 @@
   "8f87dd57633cf866": "Approbation requise",
   "775c4a4f12684201": "Attend votre réponse",
   "7648cd8201317d85": "Échec",
+  "4eb25bc3d82a2698": "Impossible de mettre à jour les titres des requêtes.",
+  "98b6b52495efbeee": "Requêtes à envoyer à votre modèle de génération de texte",
+  "1d79168706536e87": "Vérification des fils actifs…",
+  "60ce0a111192e12c": "Aucun titre manquant.",
+  "2f1e616e470e995c": "Consultez les requêtes sans titre dans les fils actifs. La génération des titres utilise le modèle sélectionné.",
   "cfc3f175863ddf0f": "Arrêté",
   "914c456caa0095e0": ["Chargement des plugins de ", ["provider"]],
   "51922e4821d3a5fd": ["Démarrage des serveurs MCP de ", ["provider"]],
@@ -8612,6 +8621,10 @@
       }
     ]
   ],
+  "2511766c65226760": "Préparation",
+  "5fd3e9d8430ef53c": "En attente",
+  "922f4614ca502f81": "Annulé",
+  "890ddef5d8aef64e": "Consignes ajoutées",
   "e8f8c6d9d4065968": [
     [
       "status",
@@ -14014,6 +14027,10 @@
   "ee5965c6551e270b": "Aller au passage lu",
   "da71f3e542e592d1": "Préparation de la lecture",
   "93efe2d31392f93f": "En pause",
+  "aeb51aa3b9fc980f": "Mise en pause…",
+  "bd8e9c930c1db420": "Génération des titres…",
+  "74b657a4df0303a1": "Générer les titres",
+  "a375dcd0b23c850d": "Aperçu",
   "1651b2b4470b3502": "Lecture à voix haute",
   "49c5e715b09877f2": ["Vitesse de lecture : ", ["speed"], "×"],
   "60170ec8d73e9796": "Vitesse de lecture",

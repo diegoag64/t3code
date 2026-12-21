@@ -1,4 +1,7 @@
 {
+  "94d8a88d0fc73f8c": "Activity Screenshots",
+  "737f8b985cbdb51f": "Final response",
+  "d3e3d07f2bc362ec": "Go to top",
   "50b334d6f70f8d11": "Raw audio",
   "e5b62c3f63ffccc9": "Attach a recording instead of transcribing it when the model supports audio.",
   "a412efdadf33bfca": "This model accepts audio. You can turn on raw audio in Voice settings.",
@@ -7813,6 +7816,7 @@
   "bebcd316dae945d9": "This removes only the project entries, not the files on disk.",
   "35dbd4fa0d95b57e": "Other entries in this grouped project are unaffected.",
   "0e54bead1984a4c7": "This action cannot be undone.",
+  "6943739a1a27dfea": "Generate missing prompt titles",
   "fc2ffe5f298d89fa": "This environment session is no longer valid (invalid_credential). Refresh the page or quit and reopen T3 Code.",
   "f35ed412353e4761": "The environment did not respond to the PR request.",
   "fbd8f6c6e68baa18": "The environment was removed.",
@@ -7933,6 +7937,11 @@
   "8f87dd57633cf866": "Needs approval",
   "775c4a4f12684201": "Needs your input",
   "7648cd8201317d85": "Failed",
+  "4eb25bc3d82a2698": "Could not update prompt titles.",
+  "98b6b52495efbeee": "Prompts to send to your text generation model",
+  "1d79168706536e87": "Checking active threads…",
+  "60ce0a111192e12c": "No missing prompt titles.",
+  "2f1e616e470e995c": "Preview untitled prompts in active threads. Generating titles uses your selected model.",
   "cfc3f175863ddf0f": "Stopped",
   "914c456caa0095e0": ["Loading ", ["provider"], " plugins"],
   "51922e4821d3a5fd": ["Starting ", ["provider"], " MCP servers"],
@@ -8396,6 +8405,10 @@
       }
     ]
   ],
+  "2511766c65226760": "Preparing",
+  "5fd3e9d8430ef53c": "Queued",
+  "922f4614ca502f81": "Reverted",
+  "890ddef5d8aef64e": "Steered",
   "e8f8c6d9d4065968": [
     [
       "status",
@@ -13734,6 +13747,10 @@
   "ee5965c6551e270b": "Jump to current",
   "da71f3e542e592d1": "Preparing to read",
   "93efe2d31392f93f": "Paused",
+  "aeb51aa3b9fc980f": "Pausing…",
+  "bd8e9c930c1db420": "Generating titles…",
+  "74b657a4df0303a1": "Generate titles",
+  "a375dcd0b23c850d": "Preview",
   "1651b2b4470b3502": "Reading aloud",
   "49c5e715b09877f2": ["Playback speed: ", ["speed"], "×"],
   "60170ec8d73e9796": "Playback speed",

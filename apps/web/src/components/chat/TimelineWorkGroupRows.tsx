@@ -25,7 +25,7 @@ import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
 import { escapeAsterisksOutsideMath } from "~/markdown/wordsHast";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
-import { ChevronDownIcon, ChevronRightIcon, Minimize2Icon, XIcon } from "lucide-react";
+import { ChevronRightIcon, Minimize2Icon, TerminalIcon, XIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
@@ -49,7 +49,12 @@ import {
   type TimelineRow,
 } from "./timelineRowContext";
 import { ProviderStartingIcon } from "./ProviderStartingIcon";
-import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
+import {
+  ACTIVITY_DISCLOSURE_CLASS_NAME,
+  ActivityIconSlot,
+  TimelineRowTimestamp,
+  ActivityShimmerOverlay,
+} from "./TimelineRowParts";
 import {
   failedToolIconClassName,
   toolIconAcceptsTint,
@@ -360,7 +365,11 @@ export function WorkDisclosure({
   onToggle,
   agents,
   label,
+  icon,
+  detail,
 }: {
+  icon?: ReactNode;
+  detail?: ReactNode;
   expanded: boolean;
   loading?: boolean;
   onToggle: () => void;
@@ -369,7 +378,6 @@ export function WorkDisclosure({
 }) {
   const gt = useGT();
   const count = agents?.running ?? 0;
-  const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
   return (
     <button
       type="button"
@@ -377,9 +385,13 @@ export function WorkDisclosure({
       data-scroll-anchor-ignore
       onClick={onToggle}
       aria-busy={loading}
-      className="flex min-w-0 cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      className={cn(
+        "flex min-w-0 cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+        icon && ACTIVITY_DISCLOSURE_CLASS_NAME,
+      )}
     >
-      <span>
+      {icon && <ActivityIconSlot>{icon}</ActivityIconSlot>}
+      <span className={detail ? "shrink-0" : undefined}>
         {label}
         {!expanded && count > 0 ? (
           <>
@@ -389,12 +401,20 @@ export function WorkDisclosure({
           </>
         ) : null}
       </span>
-      <Chevron className="size-3.5 shrink-0" />
+      {detail}
+      <ChevronRightIcon
+        className={cn(
+          "size-3.5 shrink-0 transition-transform motion-reduce:transition-none",
+          expanded ? "rotate-90" : "rtl:-scale-x-100",
+          icon && "ms-auto",
+        )}
+      />
     </button>
   );
 }
 
 export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
+  const gt = useGT();
   const { onToggleWorkGroup } = use(TimelineRowCtx);
   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
     use(TimelineRowActivityCtx);
@@ -413,7 +433,7 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   );
   const agents = row.agents;
   return (
-    <div className="border-b border-border/60 pb-2 pt-1">
+    <div className={cn(!row.promptPart && "border-b border-border/60 py-1.5")}>
       <div
         className={cn(
           "flex min-w-0 gap-2 text-sm leading-relaxed text-muted-foreground tabular-nums",
@@ -422,7 +442,8 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       >
         {agents ? (
           <WorkDisclosure
-            label={label}
+            icon={row.promptPart && <TerminalIcon />}
+            label={row.promptPart && !shimmer ? gt`Activity` : label}
             expanded={agents.expanded}
             agents={agents}
             onToggle={() => onToggleWorkGroup(agents.groupId, row.id)}

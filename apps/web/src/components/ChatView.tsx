@@ -1108,10 +1108,15 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread &&
     serverProjection?.runs.some((run) => run.status === "queued" && run.queueHeld === true) ===
       true;
+  const environmentConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const resumableRunId =
     !isServerThread || serverProjection === null
       ? null
-      : deriveResumableRunId(serverProjection, serverRuntime);
+      : deriveResumableRunId(
+          serverProjection,
+          serverRuntime,
+          environmentConfig?.environment.capabilities.failedRunResume,
+        );
   const canResume =
     serverProjection !== null &&
     canResumeThread(serverProjection, resumableRunId, hasHeldQueuedRuns);
@@ -4331,6 +4336,16 @@ export default function ChatView(props: ChatViewProps) {
                   onCancelWorktreeSetup={onCancelWorktreeSetupStable}
                   retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
                   onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
+                  resumableRunId={
+                    canResume && missingWorkspace === null && canOperateThread
+                      ? resumableRunId
+                      : null
+                  }
+                  onResumeRun={
+                    isResuming || isSendBusy || activeEnvironmentUnavailable
+                      ? null
+                      : onComposerResumeStable
+                  }
                   {...(draftId
                     ? { onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocallyStable }
                     : {})}
@@ -4343,6 +4358,8 @@ export default function ChatView(props: ChatViewProps) {
                     )
                   }
                   listRef={legendListRef}
+                  promptDiffReadOnly={embedded}
+                  promptDetails={serverProjection ?? undefined}
                   runs={serverProjection?.runs ?? []}
                   latestRun={activeActivityRun}
                   announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}

@@ -1,3 +1,4 @@
+import { steerFoldRunId, type PromptRow } from "@t3tools/client-runtime/work-log/prompt-turns";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -9,7 +10,10 @@ import {
   worktreeSetupAgentStarted,
   worktreeSetupSettledTurn,
 } from "@t3tools/client-runtime/worktree-setup";
-import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import {
+  isSteerMessage,
+  resolveUserMessagePresentation,
+} from "@t3tools/client-runtime/user-message";
 import {
   isLiveSubagentTurnItem,
   countLiveSubagentTurnItems,
@@ -567,12 +571,15 @@ type AgentDisclosure = {
 
 const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
 
-export type MessagesTimelineRow = MessagesTimelineRowContent & {
-  readonly continuesWorkLog?: boolean;
-  readonly historyEndOrdinal?: number | undefined;
-};
+export type MessagesTimelineRow = MessagesTimelineRowContent &
+  PromptRow & {
+    readonly continuesWorkLog?: boolean;
+    readonly historyEndOrdinal?: number | undefined;
+  };
 
 export function timelineRowHistoryEndOrdinal(row: MessagesTimelineRow): number | undefined {
+  if (row.promptSteer) return undefined;
+  if (row.promptTurn?.expanded === false) return row.promptTurn.endOrdinal;
   switch (row.kind) {
     case "message":
       return row.projectedItem?.item.ordinal;
@@ -1049,12 +1056,7 @@ function timelineEntryFoldRunId(entry: TimelineEntry, runlessKey: RunId | null):
 }
 
 function timelineEntryIsSteer(entry: TimelineEntry): boolean {
-  return (
-    entry.kind === "message" &&
-    entry.message.role === "user" &&
-    (entry.message.inputIntent === "steer" ||
-      entry.message.inputIntent === "promoted_queued_to_steer")
-  );
+  return entry.kind === "message" && isSteerMessage(entry.message);
 }
 
 export function timelineEntryStartsResponse(entry: TimelineEntry): boolean {
@@ -1604,7 +1606,7 @@ function deriveTurnFolds(input: {
           ) ?? steer.createdAt,
       );
       foldsByAnchorEntryId.set(anchorEntry.id, {
-        runId: RunId.make(`${runId}:steer:${steer.id}`),
+        runId: steerFoldRunId(runId, steer.id),
         anchorEntryId: anchorEntry.id,
         createdAt: steer.createdAt,
         hiddenEntryIds: segmentHiddenIds(entries),
@@ -2108,6 +2110,10 @@ export function deriveMessagesTimelineRows(
     ? lastResponseBoundaryIndex(timelineEntries) + 1
     : timelineEntries.length;
 
+  const canCollapseLiveWork = (entry: TimelineEntry) =>
+    entry.kind === "work" &&
+    !workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds) &&
+    !workEntryDisplayIndicatesToolFailure(entry.entry);
   const agentDisclosures = new Map<string, AgentDisclosure>();
   const agentsByRun = new Map<RunId, TurnAgents>();
   let workingAgents: Extract<MessagesTimelineRow, { kind: "working" }>["agents"];
@@ -2138,7 +2144,7 @@ export function deriveMessagesTimelineRows(
         (isLive ? running : settled).push(entry.id);
       }
     }
-    if (agentIds.length === 0) continue;
+    if (agentIds.length === 0 && !(active && group.entries.some(canCollapseLiveWork))) continue;
     const groupId = `collapsed-work:${runId}`;
     const collapsed = active && input.expandedWorkGroupIds?.has(groupId);
     const agents = { running: countLiveSubagentTurnItems(items) };
@@ -2160,12 +2166,7 @@ export function deriveMessagesTimelineRows(
     }
     if (collapsed) {
       for (const entry of group.entries) {
-        if (
-          entry.kind === "work" &&
-          !workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds) &&
-          !workEntryDisplayIndicatesToolFailure(entry.entry)
-        )
-          collapsedEntryIds.add(entry.id);
+        if (canCollapseLiveWork(entry)) collapsedEntryIds.add(entry.id);
       }
     }
   }
@@ -2977,7 +2978,7 @@ export function deriveMessagesTimelineRows(
     const groupedWithNext = timelineRowIsOwnUserMessage(result[index + 1]);
     const groupedWithPrevious = timelineRowIsOwnUserMessage(previous);
     const continuesSteer =
-      groupedWithPrevious && messageIsSteer(row.message) && messageIsSteer(previous.message);
+      groupedWithPrevious && isSteerMessage(row.message) && isSteerMessage(previous.message);
     if (!groupedWithNext && !groupedWithPrevious) return row;
     return { ...row, groupedWithNext, groupedWithPrevious, continuesSteer };
   });
@@ -2991,10 +2992,6 @@ function timelineRowIsOwnUserMessage(
     row.message.role === "user" &&
     resolveUserMessagePresentation(row.message).attribution === null
   );
-}
-
-function messageIsSteer(message: ChatMessage): boolean {
-  return message.inputIntent === "steer" || message.inputIntent === "promoted_queued_to_steer";
 }
 
 function timelineRowIsWorkLog(row: MessagesTimelineRow | undefined): boolean {
@@ -3324,7 +3321,18 @@ function sameWorkEntries(a: ReadonlyArray<WorkLogEntry>, b: ReadonlyArray<WorkLo
 }
 
 function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean {
-  if (a.kind !== b.kind || a.id !== b.id || a.continuesWorkLog !== b.continuesWorkLog) return false;
+  if (
+    a.kind !== b.kind ||
+    a.id !== b.id ||
+    a.promptPart !== b.promptPart ||
+    a.activityPart !== b.activityPart ||
+    a.steerMarker !== b.steerMarker ||
+    a.finalResponse !== b.finalResponse ||
+    !Equal.equals(a.activityScreenshots, b.activityScreenshots) ||
+    !Equal.equals(a.promptTurn, b.promptTurn) ||
+    a.continuesWorkLog !== b.continuesWorkLog
+  )
+    return false;
 
   switch (a.kind) {
     case "working":
@@ -3474,6 +3482,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       const bm = b as typeof a;
       return (
         a.message === bm.message &&
+        a.promptSteer === bm.promptSteer &&
         a.projectedItem === bm.projectedItem &&
         a.showAssistantMeta === bm.showAssistantMeta &&
         a.assistantMetaBelow === bm.assistantMetaBelow &&

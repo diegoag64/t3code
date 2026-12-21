@@ -1,4 +1,7 @@
 {
+  "94d8a88d0fc73f8c": "Capturas de la actividad",
+  "737f8b985cbdb51f": "Respuesta final",
+  "d3e3d07f2bc362ec": "Ir arriba",
   "50b334d6f70f8d11": "Audio original",
   "e5b62c3f63ffccc9": "Adjunta la grabación sin transcribirla cuando el modelo admita audio.",
   "a412efdadf33bfca": "Este modelo admite audio. Puedes activar el audio original en los ajustes de voz.",
@@ -7964,6 +7967,7 @@
   "bebcd316dae945d9": "Esto solo quita las entradas del proyecto, no los archivos del disco.",
   "35dbd4fa0d95b57e": "Las demás entradas de este proyecto agrupado no se ven afectadas.",
   "0e54bead1984a4c7": "Esta acción no se puede deshacer.",
+  "6943739a1a27dfea": "Generar títulos de instrucciones sin título",
   "fc2ffe5f298d89fa": "Esta sesión del entorno ya no es válida (invalid_credential). Actualiza la página o cierra y vuelve a abrir T3 Code.",
   "f35ed412353e4761": "El entorno no respondió a la solicitud de la PR.",
   "fbd8f6c6e68baa18": "Se eliminó el entorno.",
@@ -8084,6 +8088,11 @@
   "8f87dd57633cf866": "Necesita aprobación",
   "775c4a4f12684201": "Necesita tu respuesta",
   "7648cd8201317d85": "Falló",
+  "4eb25bc3d82a2698": "No se pudieron actualizar los títulos.",
+  "98b6b52495efbeee": "Instrucciones que se enviarán a tu modelo de generación de texto",
+  "1d79168706536e87": "Revisando los hilos activos…",
+  "60ce0a111192e12c": "No faltan títulos.",
+  "2f1e616e470e995c": "Revisa las instrucciones sin título en los hilos activos. Los títulos se generan con el modelo seleccionado.",
   "cfc3f175863ddf0f": "Detenido",
   "914c456caa0095e0": ["Cargando plugins de ", ["provider"]],
   "51922e4821d3a5fd": ["Iniciando servidores MCP de ", ["provider"]],
@@ -8565,6 +8574,10 @@
       }
     ]
   ],
+  "2511766c65226760": "Preparando",
+  "5fd3e9d8430ef53c": "En cola",
+  "922f4614ca502f81": "Revertido",
+  "890ddef5d8aef64e": "Con indicaciones adicionales",
   "e8f8c6d9d4065968": [
     [
       "status",
@@ -13973,6 +13986,10 @@
   "ee5965c6551e270b": "Ir a la posición actual",
   "da71f3e542e592d1": "Preparando la lectura",
   "93efe2d31392f93f": "En pausa",
+  "aeb51aa3b9fc980f": "Pausando…",
+  "bd8e9c930c1db420": "Generando títulos…",
+  "74b657a4df0303a1": "Generar títulos",
+  "a375dcd0b23c850d": "Vista previa",
   "1651b2b4470b3502": "Leyendo en voz alta",
   "49c5e715b09877f2": ["Velocidad de reproducción: ", ["speed"], "×"],
   "60170ec8d73e9796": "Velocidad de reproducción",
