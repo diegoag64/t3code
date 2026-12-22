@@ -1,14 +1,18 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, CSSProperties } from "react";
 
 import { cn } from "~/lib/utils";
 
 function Shell({
   contextRow = false,
   promptDocked = false,
+  quickslotCount = 0,
   className,
+  style,
   ...props
 }: ComponentProps<"div"> & {
   contextRow?: boolean;
+  /** The tray's leading squares, which the workspace controls start after. */
+  quickslotCount?: number;
   /** The latest prompt's card meets the top edge, so both read as one container. */
   promptDocked?: boolean;
 }) {
@@ -28,10 +32,20 @@ function Shell({
         "not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface)",
         "has-data-chat-composer-main-surface:before:hidden",
         "has-data-chat-composer-tray:[--chat-composer-tray:--spacing(9)]",
+        "[--chat-composer-quickslot:--spacing(5)] pointer-coarse:[--chat-composer-quickslot:--spacing(7)]",
         // The card's own border runs on around the composer, and banners fill the width between them.
         "data-prompt-docked:[--chat-composer-contrast-outline:var(--border)]! data-prompt-docked:[--chat-composer-drawer-inset:0px]",
         className,
       )}
+      style={
+        {
+          "--chat-composer-quickslots-width":
+            quickslotCount === 0
+              ? "0px"
+              : `calc(${quickslotCount} * var(--chat-composer-quickslot) + 0.5rem)`,
+          ...style,
+        } as CSSProperties
+      }
       {...props}
     />
   );

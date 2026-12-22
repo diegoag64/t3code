@@ -17,7 +17,7 @@ import {
 import {
   isLiveSubagentTurnItem,
   countLiveSubagentTurnItems,
-  createSubagentWakeMatcher,
+  createBackgroundWakeMatcher,
   waitingOnSubagentsLabel,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import * as Equal from "effect/Equal";
@@ -1251,7 +1251,7 @@ function groupTimelineEntriesByTurn(
   let pendingBoundary: { createdAt: string; anchorEntryId: string } | null = null;
   const wakeTargetByRunId = new Map<RunId, RunId>();
   const completedWakeIds = new Set<string>();
-  const wakes = createSubagentWakeMatcher();
+  const wakes = createBackgroundWakeMatcher();
   let previousKey: RunId | null = null;
   for (const [index, entry] of timelineEntries.entries()) {
     const wake =

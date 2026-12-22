@@ -31,6 +31,7 @@ import {
   type ThreadEnvMode,
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import { msg, part, plural, type Msg } from "gt-i18n";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
@@ -68,6 +69,7 @@ import {
   type ScopedMobileSettingsTarget,
   uniformMobileSetting,
 } from "./scopedServerSettings.ts";
+import { QuickslotsSection } from "./QuickslotsSection.tsx";
 import { SourceControlSections } from "./SourceControlScreens.tsx";
 
 export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = {
@@ -741,6 +743,22 @@ export function ServerSettingsScreen() {
                   ),
                 )}
               </GroupedSection>
+            )}
+            {projectSelected ? null : (
+              <QuickslotsSection
+                slots={reference.settings.quickslots}
+                environmentId={reference.environment.environmentId}
+                mixed={
+                  !pending &&
+                  displayTargets.some(
+                    ({ settings }) =>
+                      !Equal.equals(settings.quickslots, reference.settings.quickslots),
+                  )
+                }
+                disabled={disabledFor("quickslots")}
+                managedReason={managed("quickslots")}
+                onChange={(quickslots) => write({ quickslots })}
+              />
             )}
             {!projectSelected &&
               targets.map(({ environment }) =>

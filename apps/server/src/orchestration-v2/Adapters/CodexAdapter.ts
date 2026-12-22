@@ -6853,6 +6853,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                           },
                         ]),
                         detail: item.command,
+                        ...(context.projectionRunId === null
+                          ? {}
+                          : { sourceRunId: context.projectionRunId }),
                       },
                     });
                   }

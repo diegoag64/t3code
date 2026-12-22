@@ -9,40 +9,49 @@ const altModel = { instanceId: ProviderInstanceId.make("codex_alt"), model: "gpt
 const claudeModel = { instanceId: ProviderInstanceId.make("claude"), model: "claude-sonnet-4-6" };
 
 describe("Spec: Queue and Holds", () => {
-  it.effect("holds only the follow-up a failure caught waiting on a subagent", () => {
-    const story = Story.make({ name: "queue-child-failure" });
-    const fails = (parent: ThreadId) =>
+  it.effect("sends a follow-up straight away while the agent waits, and records on what", () => {
+    const story = Story.make({ name: "follow-up-during-work" });
+    const joins = (thread: ThreadId, joined: boolean) =>
+      Story.projection(thread, ({ runs }) => {
+        assert.equal(runs[1]?.sentDuringWorkOfRunId, joined ? runs[0]?.id : undefined);
+      });
+    const command = (thread: ThreadId, awaited: boolean) =>
       Story.emit(
-        Provider.turnFailed(parent, { message: "Provider failed", childTurnsContinue: true }),
+        Provider.backgroundTasks(thread, [
+          { taskId: "build", kind: "command", ...(awaited ? { awaited: true } : {}) },
+        ]),
       );
-    const before = Thread.ref("queued-before-failure");
-    const beforeChild = Thread.ref("queued-before-failure-child");
-    const after = Thread.ref("sent-after-failure");
-    const afterChild = Thread.ref("sent-after-failure-child");
-    const child = (parent: ThreadId, id: ThreadId, status: "running" | "completed") =>
-      Story.emit(Provider.nativeChild(parent, { child: id, status }));
+    const send = (thread: ThreadId) =>
+      Story.when(Thread.send(thread, "follow-up", { deliveryIntent: "auto" }));
+    const build = Thread.ref("follow-up-build");
+    const server = Thread.ref("follow-up-dev-server");
+    const parent = Thread.ref("follow-up-parent");
+    const child = Thread.ref("follow-up-child");
     return Effect.all([
       story(
-        Story.runningTurn(before, "active"),
-        child(before, beforeChild, "running"),
-        Story.when(Thread.queue(before, "queued before")),
-        Story.advance("1 second"),
-        fails(before),
-        Story.advance("1 second"),
-        child(before, beforeChild, "completed"),
-        Story.runs(before, ["failed", "queued:held"]),
+        Story.runningTurn(build, "build it"),
+        command(build, true),
+        Story.emit(Provider.turnCompleted(build)),
+        send(build),
+        Story.turnStarts(build, "follow-up"),
+        joins(build, true),
       ),
       story(
-        Story.runningTurn(after, "active"),
-        child(after, afterChild, "running"),
-        fails(after),
-        Story.advance("1 second"),
-        Story.when(Thread.send(after, "sent after", { deliveryIntent: "auto" })),
-        Story.runs(after, ["failed", "queued"]),
-        child(after, afterChild, "completed"),
-        Story.turnStarts(after, "sent after"),
-        Story.emit(Provider.turnCompleted(after)),
-        Story.runs(after, ["failed", "completed"]),
+        Story.runningTurn(server, "start the dev server"),
+        command(server, false),
+        Story.emit(Provider.turnCompleted(server)),
+        send(server),
+        Story.turnStarts(server, "follow-up"),
+        joins(server, false),
+      ),
+      story(
+        Story.runningTurn(parent, "review it"),
+        Story.emit(Provider.nativeChild(parent, { child, status: "running" })),
+        // Queued behind the turn, it still reaches the agent during the review.
+        Story.when(Thread.queue(parent, "follow-up")),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.turnStarts(parent, "follow-up"),
+        joins(parent, true),
       ),
     ]);
   });

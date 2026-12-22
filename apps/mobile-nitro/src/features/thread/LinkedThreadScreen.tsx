@@ -1,3 +1,4 @@
+import { awaitedBackgroundTasks } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { projectPromptTurns } from "@t3tools/client-runtime/work-log/prompt-turns";
 import { PromptFrame, PromptHeader } from "./PromptHeader.tsx";
@@ -180,6 +181,7 @@ export function LinkedThreadScreen(props?: { readonly inspector?: LinkedThreadIn
   const { rows: feed, latestPrompt } = projectPromptTurns(source, source, {
     plans: projection?.plans,
     subagents: projection?.subagents,
+    awaitedTasks: projection ? awaitedBackgroundTasks(projection) : [],
     expanded: expanded ?? new Set(),
     runs: projection?.runs ?? [],
     cache: feedCache.promptRows,

@@ -406,6 +406,7 @@ import {
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
+import { ComposerQuickslots } from "./ComposerQuickslots";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -3644,6 +3645,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
 
+  const quickslots = (
+    <ComposerQuickslots
+      slots={settings.quickslots}
+      entries={providerInstanceEntries}
+      disabled={!canInsertComposerText}
+      onInsert={(mention) => insertComposerText(mention, "cursor", { ensureLeadingBoundary: true })}
+    />
+  );
+
   const insertAttachmentReferences = (
     references: ReadonlyArray<ComposerContextReference>,
     selection?: { start: number; end: number },
@@ -5533,11 +5543,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             )}
             {isComposerCollapsedMobile ? null : (
               <ComposerSurface.Tray className="col-span-full row-start-5">
+                {quickslots}
                 <div
                   ref={attachExpandedComposerControls}
                   data-chat-composer-controls="footer"
                   data-chat-composer-footer-controls="true"
-                  className="relative flex w-full min-w-0 items-center justify-end gap-0.5 group-data-context-row/composer-surface:w-2/5 [&_button]:text-xs!"
+                  className="relative flex w-full min-w-0 items-center justify-end gap-0.5 group-data-context-row/composer-surface:w-[calc(40%-var(--chat-composer-quickslots-width)/2)] [&_button]:text-xs!"
                 >
                   {composerControls}
                 </div>
@@ -5545,9 +5556,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             )}
             {showInlineRestingControls ? (
               <ComposerSurface.Tray>
+                {quickslots}
                 <div
                   ref={setInlineRestingControlsHost}
-                  className="flex w-full min-w-0 justify-end group-data-context-row/composer-surface:w-2/5"
+                  className="flex w-full min-w-0 justify-end group-data-context-row/composer-surface:w-[calc(40%-var(--chat-composer-quickslots-width)/2)]"
                 >
                   <div
                     ref={attachRestingComposerControls}

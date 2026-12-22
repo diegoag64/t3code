@@ -554,6 +554,7 @@ export function PromptTurnHeader({
               done && "sr-only",
               turn.status === "failed" && "text-destructive",
               turn.status === "running" && "text-foreground",
+              turn.waitingOn.length > 0 && "max-w-72 min-w-0 truncate",
             )}
           >
             {turn.progress ? (

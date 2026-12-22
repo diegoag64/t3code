@@ -1213,6 +1213,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             delivery: "message_text",
             detail: cursorBackgroundShellDetail(shell),
             notification: {
+              sourceRunId: started.runId,
               ...backgroundWorkNotification([
                 {
                   kind: "command",

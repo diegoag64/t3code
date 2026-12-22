@@ -42,8 +42,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   // An answer to a steer can carry the Activity panel's gallery without being part of it.
   const activity = row.activityScreenshots ? undefined : row.activityPart;
   const closesPrompt = row.promptPart === "last" && !activity;
-  // Hidden actions read as a gap under the text, so a card shows an answer's and drops a note's.
-  const answersPrompt = row.promptPart !== undefined && !activity;
+  // Hidden actions read as a gap under the text, so a card shows them on an answer or on the note
+  // it ends with, and drops every other note's.
+  const answersPrompt = row.promptPart !== undefined;
   const showMeta = row.showAssistantMeta && (!activity || row.promptPart === "last");
   // The timeline holds a streaming message's row while only its text grows.
   const liveText = useAssistantMessageText(
@@ -57,7 +58,13 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
 
   return (
     <>
-      <div className="relative min-w-0 px-1 py-0.5">
+      <div
+        className={cn(
+          "relative min-w-0 px-1 py-0.5",
+          (activity === "first" || activity === "only") && "pt-2",
+          (activity === "last" || activity === "only") && "pb-1",
+        )}
+      >
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         <div
           data-thread-find-text="true"

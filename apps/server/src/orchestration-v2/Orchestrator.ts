@@ -126,6 +126,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import {
+  awaitedBackgroundTasks,
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,
   derivePendingBackgroundWork,
@@ -1261,44 +1262,30 @@ function isClientPrompt(
   );
 }
 
-function hasActiveSubagent(projection: Pick<OrchestrationV2ThreadProjection, "subagents">) {
-  return projection.subagents.some((task) => isOrchestrationV2WorkActive(task.status));
-}
-
-/** A follow-up sent after the failure waits only on subagents. A requeued steer already has an item. */
-function hasPromptSentSince(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages" | "turnItems">,
-  endedAt: DateTime.Utc,
-) {
-  const waiting = new Set(
-    projection.runs
-      .filter((run) => run.status === "queued" && run.queueHeld !== true)
-      .map((run) => run.userMessageId),
-  );
-  return projection.messages.some(
-    (message) =>
-      waiting.has(message.id) &&
-      isClientPrompt(message) &&
-      DateTime.isGreaterThan(message.createdAt, endedAt) &&
-      !projection.turnItems.some(
-        (item) => item.type === "user_message" && item.messageId === message.id,
-      ),
-  );
+/** The run whose background work is still going, so clients keep a prompt sent now in its card. */
+function sentDuringWork(
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "subagents" | "providerThreads"
+  >,
+  message: Parameters<typeof isClientPrompt>[0],
+): Pick<OrchestrationV2Run, "sentDuringWorkOfRunId"> {
+  if (!isClientPrompt(message)) return {};
+  const runIds = [
+    ...awaitedBackgroundTasks(projection).map((task) => task.runId),
+    ...projection.subagents.flatMap((task) =>
+      isOrchestrationV2WorkActive(task.status) ? [task.runId] : [],
+    ),
+  ].filter((runId) => runId != null);
+  const runId = projection.runs.findLast((run) => runIds.includes(run.id))?.id ?? runIds.at(-1);
+  return runId === undefined ? {} : { sentDuringWorkOfRunId: runId };
 }
 
 function nextQueuedRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages" | "subagents">,
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
 ): OrchestrationV2Run | undefined {
-  // Questions and completion notifications must still reach the parent while a sibling works.
-  const waiting = hasActiveSubagent(projection);
-  const blocked = waiting
-    ? new Set(projection.messages.filter(isClientPrompt).map((message) => message.id))
-    : undefined;
   return queuedRunsInDeliveryOrder(projection).find(
-    (run) =>
-      run.queueHeld !== true &&
-      !blocked?.has(run.userMessageId) &&
-      !pullRequestWatchWakeAwaitsRead(projection, run),
+    (run) => run.queueHeld !== true && !pullRequestWatchWakeAwaitsRead(projection, run),
   );
 }
 
@@ -2748,8 +2735,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
-      ["runs", "nodes", "attempts", "providerThreads", "turnItems", "messages", "subagents"],
-      { turnItemTypes: ["user_message"], messageRoles: ["user"], omitSettledSubagents: true },
+      ["runs", "nodes", "attempts", "providerThreads", "turnItems", "messages"],
+      { turnItemTypes: ["user_message"], messageRoles: ["user"] },
     );
     const queuedRun =
       queuedRunId === undefined
@@ -3109,8 +3096,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const providerFailed =
         failureClass !== undefined &&
         failureClass !== "validation_error" &&
-        failedRun?.providerInstanceId === queuedRun.providerInstanceId &&
-        (failedRun.completedAt === null || !hasPromptSentSince(projection, failedRun.completedAt));
+        failedRun?.providerInstanceId === queuedRun.providerInstanceId;
       if (worktreeMissing || instanceDisabled || providerFailed) {
         // Holding the next fresh occurrence blocks every later tick of the same task.
         const failedTaskId =
@@ -3666,6 +3652,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuePosition: null,
         startedAt: null,
         contextHandoffId: activeHandoff?.id ?? null,
+        ...sentDuringWork(projection, queuedMessage),
         ...wakeWorkStartedAt(
           projection,
           {
@@ -9577,19 +9564,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : projection.runs.find((run) => run.id === deferred.runId && run.status === "queued");
     const sentByUserFromClient =
       command.steerFollowUpOfRunId === undefined && isClientPrompt(command);
+    const duringWork = sentDuringWork(projection, command);
     const pendingMergeBackTransfers = pendingMergeBackTransfersForThread(projection);
-    // Only a message that starts now can apply a pending merge-back.
-    const waitForChildren =
-      sentByUserFromClient &&
-      pendingMergeBackTransfers.length === 0 &&
-      (command.deliveryIntent === "auto" || command.dispatchMode.type === "queue_after_active") &&
-      hasActiveSubagent(projection);
-    const queueBehindRun =
-      activeRun ??
-      worktreeMissingRun ??
-      steerFollowUpSource ??
-      deferredRun ??
-      (waitForChildren ? (latestRun ?? undefined) : undefined);
+    const queueBehindRun = activeRun ?? worktreeMissingRun ?? steerFollowUpSource ?? deferredRun;
     const startsOrQueuesRun =
       dispatchMode.type === "defer_start" ||
       dispatchMode.type === "start_immediately" ||
@@ -10305,6 +10282,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.manualContinuationOfRunId === undefined
           ? {}
           : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
+        ...duringWork,
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
@@ -11188,6 +11166,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.manualContinuationOfRunId === undefined
         ? {}
         : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
+      ...duringWork,
       ...(command.usageLimitContinuationOfRunId === undefined
         ? {}
         : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
@@ -20419,34 +20398,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "subagent.updated" }),
   ).pipe(
     Stream.filter(settlesChildWork),
-    Stream.runForEach(({ event }) => {
-      const { threadId } = event;
-      return threadReactions.run(
+    Stream.runForEach(({ event: { threadId } }) =>
+      // Let the child's terminal reaction requeue unread steers before reporting its result.
+      threadReactions.run(
         threadId,
-        Effect.gen(function* () {
-          // A child can settle after the parent's final run, with no further run-end event.
-          if (event.type === "subagent.updated") {
-            yield* projectionStore.canStartQueuedRun(threadId).pipe(
-              Effect.flatMap((ready) =>
-                ready
-                  ? threadDispatch.withLock(
-                      threadId,
-                      startNextQueuedRun(threadId, { latestRunEnded: true }),
-                    )
-                  : Effect.void,
-              ),
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Failed to resume the queue after a subagent settled", {
-                  threadId,
-                  cause,
-                }),
-              ),
-            );
-          }
-          yield* parentUpdates.run(threadId, updateDelegatedParentTask(threadId));
-        }),
-      );
-    }),
+        parentUpdates.run(threadId, updateDelegatedParentTask(threadId)),
+      ),
+    ),
     withoutParentSpan,
     Effect.forkScoped,
   );

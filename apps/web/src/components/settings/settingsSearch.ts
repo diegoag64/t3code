@@ -965,6 +965,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("enter return command ctrl multiline prompt new line composer")],
   },
   {
+    id: "quickslots",
+    title: msg("Quickslots"),
+    to: "/settings/chat",
+    searchTerms: [msg("model shortcuts colors squares insert subagent mention composer")],
+    environmentOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "resize-image-attachments",
     title: msg("Resize image attachments"),
     to: "/settings/chat",

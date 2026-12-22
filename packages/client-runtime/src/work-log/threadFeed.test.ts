@@ -20,10 +20,11 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import { v2Projection, v2ThreadShell } from "../state/orchestrationV2TestFixtures.ts";
-import { projectPromptTurns, promptResumes } from "./promptTurns.ts";
+import { projectPromptTurns, promptResumes, promptTurnLabels } from "./promptTurns.ts";
 import { mergeOlderHistoryIntoProjection } from "../state/threadHistoryMerge.ts";
 import { summarizeToolGroup } from "./presentation.ts";
 import { getQuestionAnswerHistory } from "./userInput.ts";
+import { mSource } from "gt-i18n";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -2284,6 +2285,108 @@ describe("buildThreadFeed", () => {
     expect(cards(50, 40)).toEqual(separate);
     // Queued behind the running turn, so it asked for its own.
     expect(cards(15, 40)).toEqual(separate);
+  });
+
+  it("keeps a prompt open through the background command its agent waits on", () => {
+    const at = (second: number) => DateTime.makeUnsafe(`2026-06-20T00:00:${second}.000Z`);
+    const nextRunId = RunId.make("run-next");
+    const wakeRunId = RunId.make("run-wake");
+    const say = (id: string, run: RunId, ordinal: number): OrchestrationV2TurnItem => ({
+      ...assistantMessage(),
+      id: TurnItemId.make(id),
+      messageId: MessageId.make(id),
+      runId: run,
+      ordinal,
+      text: id,
+    });
+    const cards = (state: {
+      readonly followUp?: "steer" | "separate";
+      readonly awaited?: boolean;
+      readonly woke?: RunId | null;
+    }) => {
+      const feed = buildThreadFeed(
+        [
+          userMessage(),
+          say("Build started", runId, 2),
+          ...(state.followUp
+            ? [
+                {
+                  ...userMessage(),
+                  id: TurnItemId.make("follow-up"),
+                  messageId: MessageId.make("follow-up"),
+                  runId: nextRunId,
+                  ordinal: 3,
+                  text: "Follow-up",
+                },
+                say("Follow-up done", nextRunId, 4),
+              ]
+            : []),
+          ...(state.woke === undefined
+            ? []
+            : [
+                {
+                  ...base("wake", "2026-06-20T00:00:45.000Z", 5),
+                  runId: wakeRunId,
+                  type: "notification" as const,
+                  source: { kind: "command" as const },
+                  ...(state.woke ? { sourceRunId: state.woke } : {}),
+                  outcome: "completed" as const,
+                  summary: 'Command "build" finished',
+                },
+                say("Build passed", wakeRunId, 6),
+              ]),
+        ].map((item, index) => projected(item, index)),
+      );
+      const run = (id: RunId, requestedAt: number, completedAt: number) => ({
+        id,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt" },
+        status: "completed" as const,
+        requestedAt: at(requestedAt),
+        completedAt: at(completedAt),
+      });
+      const task = { taskId: "build", kind: "command" as const, runId, description: "Build" };
+      return projectPromptTurns(feed, feed, {
+        expanded: new Set(feed.map((entry) => entry.id)),
+        awaitedTasks: state.awaited ? [{ ...task, awaited: true }] : [],
+        runs: [
+          run(runId, 10, 20),
+          {
+            // Queued before the turn ended, but it reached the agent during the build.
+            ...run(nextRunId, 15, 40),
+            ...(state.followUp === "steer" ? { sentDuringWorkOfRunId: runId } : {}),
+          },
+          run(wakeRunId, 45, 50),
+        ],
+      }).rows.flatMap((row) => {
+        if (row.promptTurn) {
+          const { title, status } = promptTurnLabels(row.promptTurn, mSource);
+          return [`${title === "Background command finished" ? title : "prompt"}: ${status}`];
+        }
+        if (row.type !== "message") return [];
+        return [
+          (row.promptSteer ? "steer" : row.message.text) + (row.finalResponse ? " (final)" : ""),
+        ];
+      });
+    };
+    expect(cards({ awaited: true })).toEqual(["prompt: Waiting · Build", "Build started"]);
+    expect(cards({ woke: runId })).toEqual([
+      "prompt: Completed",
+      "Build started",
+      "Build passed (final)",
+    ]);
+    expect(cards({ followUp: "steer", awaited: true })[0]).toBe("prompt: Waiting · Build");
+    const steered = cards({ followUp: "steer", woke: runId });
+    expect(steered.slice(0, 3)).toEqual(["prompt: Completed", "steer", "Follow-up done"]);
+    expect(steered.at(-1)).toBe("Build passed (final)");
+    // Nothing waited on this command, so the follow-up and the wake are their own cards.
+    expect(cards({ followUp: "separate", woke: runId })).toEqual([
+      "prompt: Completed",
+      "Build started (final)",
+      "prompt: Completed",
+      "Follow-up done (final)",
+      "Background command finished: Completed",
+      "Build passed (final)",
+    ]);
   });
 
   // regression: #40551 a finished status after the children is the parent parking, not new work

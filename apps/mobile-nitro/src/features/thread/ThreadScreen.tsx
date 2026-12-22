@@ -1,3 +1,4 @@
+import { awaitedBackgroundTasks } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { isSteerMessage } from "@t3tools/client-runtime/user-message";
 import { projectPromptTurns } from "@t3tools/client-runtime/work-log/prompt-turns";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
@@ -1723,6 +1724,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       checkpoints,
       plans: projection?.plans,
       subagents: projection?.subagents,
+      awaitedTasks: projection ? awaitedBackgroundTasks(projection) : [],
       submittedMessageId,
       runs: projection?.runs ?? [],
       latestRun,

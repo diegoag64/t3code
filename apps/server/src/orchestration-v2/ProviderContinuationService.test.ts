@@ -107,6 +107,74 @@ const makeGuard = Effect.fnUntraced(function* () {
 });
 
 describe("ProviderContinuationService", () => {
+  it.effect("credits a wake that names no task only when one run could have started it", () =>
+    Effect.gen(function* () {
+      yield* createThread(threadId);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+      const now = yield* DateTime.now;
+      const first = RunId.make("run:first");
+      const wake = Effect.fnUntraced(function* (name: string, runIds: ReadonlyArray<RunId>) {
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make(`evt:roster-${name}`),
+              type: "provider-thread.updated",
+              threadId,
+              driver,
+              providerInstanceId: instanceId,
+              occurredAt: now,
+              payload: {
+                id: providerThreadId,
+                driver,
+                providerInstanceId: instanceId,
+                providerSessionId: null,
+                appThreadId: threadId,
+                ownerNodeId: null,
+                nativeThreadRef: null,
+                nativeConversationHeadRef: null,
+                status: "idle",
+                firstRunOrdinal: null,
+                lastRunOrdinal: null,
+                handoffIds: [],
+                forkedFrom: null,
+                pendingBackgroundTasks: runIds.map((runId) => ({
+                  taskId: `monitor-${runId}`,
+                  kind: "monitor" as const,
+                  runId,
+                })),
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+        const messageId = MessageId.make(`message:${name}`);
+        const committed = yield* awaitEvent(
+          (event) => event.type === "message.updated" && event.payload.id === messageId,
+        );
+        yield* requests.offer({
+          threadId,
+          providerThreadId,
+          driver,
+          messageId,
+          detail: null,
+          notification: {
+            source: { kind: "monitor" },
+            outcome: "updated",
+            summary: "Monitor reported new output",
+          },
+        });
+        yield* Fiber.join(committed);
+        const { messages } = yield* orchestrator.getThreadProjection(threadId);
+        return messages.find((message) => message.id === messageId)?.notification?.sourceRunId;
+      });
+      assert.equal(yield* wake("one", [first]), first);
+      assert.isUndefined(yield* wake("two", [first, RunId.make("run:second")]));
+    }).pipe(Effect.provide(harnessLayer("continuation-source-run")), Effect.scoped),
+  );
+
   it.effect("delivers a message_text wake as a real prompt, not a buffered wake", () =>
     Effect.gen(function* () {
       yield* createThread(threadId);

@@ -64,6 +64,8 @@ export function assertClaudeBackgroundMonitorWakeOutput(
   ]);
 
   const [rootRun, wakeRun] = projection.runs;
+  const wakeMessage = projection.messages.find((message) => message.id === wakeRun?.userMessageId);
+  assert.equal(wakeMessage?.notification?.sourceRunId, rootRun?.id);
   const assistantTexts = (runId: string | undefined) =>
     projection.turnItems.flatMap((item) =>
       item.runId === runId && item.type === "assistant_message" ? [item.text.trim()] : [],

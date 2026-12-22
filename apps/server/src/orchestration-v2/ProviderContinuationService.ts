@@ -1,6 +1,7 @@
 import {
   CommandId,
   type MessageId,
+  type OrchestrationV2Notification,
   type OrchestrationV2ThreadProjection,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -13,6 +14,7 @@ import * as Stream from "effect/Stream";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import { delegatedCompletionText, isUndeliveredMailboxSteer } from "./NotificationMailbox.ts";
@@ -41,6 +43,41 @@ function currentDelegatedCompletionDelivery(
     return undefined;
   }
   return delivery;
+}
+
+/** Rosters list tasks in start order, so the newest awaited one is what the agent was waiting on. */
+function notificationWithSourceRun(
+  request: ProviderContinuationRequests.ProviderContinuationRequest,
+  providerThreads: OrchestrationV2ThreadProjection["providerThreads"],
+): OrchestrationV2Notification {
+  const notification = request.notification ?? {
+    source: { kind: "background_task" as const },
+    outcome: "updated" as const,
+    summary: "Background activity updated",
+  };
+  const { kind } = notification.source;
+  if (
+    notification.sourceRunId !== undefined ||
+    (kind !== "command" && kind !== "monitor" && kind !== "background_task")
+  ) {
+    return notification;
+  }
+  const tasks = providerThreads
+    .flatMap((thread) => thread.pendingBackgroundTasks ?? [])
+    .filter(
+      (task) =>
+        task.runId !== undefined &&
+        (request.taskIds === undefined
+          ? task.kind === kind
+          : request.taskIds.includes(task.taskId)),
+    );
+  // A wake that names no task belongs to a run only when every candidate does.
+  if (request.taskIds === undefined && new Set(tasks.map((task) => task.runId)).size > 1) {
+    return notification;
+  }
+  const runId = (tasks.findLast((task) => backgroundWorkHoldsCompletion([task])) ?? tasks.at(-1))
+    ?.runId;
+  return runId === undefined ? notification : { ...notification, sourceRunId: runId };
 }
 
 function delegatedCompletionRetryKey(
@@ -131,10 +168,16 @@ export const layer = Layer.effectDiscard(
       const completion = request.delegatedCompletion;
       return yield* threads.getThreadRecords(
         request.threadId,
-        ["messages", "runs", "providerTurns"],
+        ["messages", "runs", "providerTurns", "providerThreads"],
         completion === undefined
-          ? { messageIds: [], runIds: [], providerTurnIds: [] }
+          ? {
+              messageIds: [],
+              runIds: [],
+              providerTurnIds: [],
+              providerThreadIds: [request.providerThreadId],
+            }
           : {
+              providerThreadIds: [],
               messageIds: [completion.messageId],
               mailboxDelivery: completion,
             },
@@ -278,11 +321,7 @@ export const layer = Layer.effectDiscard(
             threadId: request.threadId,
             messageId,
             text: request.detail ?? CONTINUATION_MESSAGE_TEXT,
-            notification: request.notification ?? {
-              source: { kind: "background_task" },
-              outcome: "updated",
-              summary: "Background activity updated",
-            },
+            notification: notificationWithSourceRun(request, projection.providerThreads),
             attachments: [],
             dispatchMode: { type: "queue_after_active" },
             createdBy: "agent",

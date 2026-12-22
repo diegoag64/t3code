@@ -7877,6 +7877,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             driver,
             detail: null,
             ...(notification === null ? {} : { notification }),
+            taskIds: [...reports.keys()],
             clearIfCurrent,
             onRunEndedWithoutStarting: clearIfCurrent,
             dispatchIfCurrent: (effect) =>

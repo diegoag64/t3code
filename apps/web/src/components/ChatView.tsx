@@ -4471,6 +4471,7 @@ export default function ChatView(props: ChatViewProps) {
                       <ComposerSurface.Shell
                         contextRow={showComposerContextStrip}
                         promptDocked={promptDocked && canDockPrompt}
+                        quickslotCount={settings.quickslots.length}
                       >
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
@@ -4678,7 +4679,7 @@ export default function ChatView(props: ChatViewProps) {
                         <div className="min-h-0">
                           <div
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
-                            className="relative z-0 group-has-data-chat-composer-tray/composer-surface:absolute group-has-data-chat-composer-tray/composer-surface:bottom-0 group-has-data-chat-composer-tray/composer-surface:start-0 group-has-data-chat-composer-tray/composer-surface:z-20 group-has-data-chat-composer-tray/composer-surface:w-3/5"
+                            className="relative z-0 group-has-data-chat-composer-tray/composer-surface:absolute group-has-data-chat-composer-tray/composer-surface:bottom-0 group-has-data-chat-composer-tray/composer-surface:start-(--chat-composer-quickslots-width) group-has-data-chat-composer-tray/composer-surface:z-20 group-has-data-chat-composer-tray/composer-surface:w-[calc(60%-var(--chat-composer-quickslots-width)/2)]"
                           >
                             {showComposerContextStrip && (
                               <div className="pointer-events-auto">

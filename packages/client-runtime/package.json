@@ -80,6 +80,10 @@
       "types": "./src/composerModelMentions.ts",
       "default": "./src/composerModelMentions.ts"
     },
+    "./quickslots": {
+      "types": "./src/quickslots.ts",
+      "default": "./src/quickslots.ts"
+    },
     "./contract-labels": {
       "types": "./src/contractLabels.ts",
       "default": "./src/contractLabels.ts"

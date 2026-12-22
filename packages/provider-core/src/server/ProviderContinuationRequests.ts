@@ -19,6 +19,8 @@ export interface ProviderContinuationRequest {
   readonly driver: ProviderDriverKind;
   readonly detail: string | null;
   readonly notification?: OrchestrationV2Notification;
+  /** The background tasks this wake reports, as the provider thread lists them. */
+  readonly taskIds?: ReadonlyArray<string>;
   readonly delegatedCompletion?: {
     readonly parentRunId: RunId;
     readonly generation: number;

@@ -6999,7 +6999,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const lastTurnRouteByNativeThread = yield* Ref.make(
           new Map<
             string,
-            { readonly threadId: ThreadId; readonly providerThreadId: ProviderThreadId }
+            {
+              readonly threadId: ThreadId;
+              readonly providerThreadId: ProviderThreadId;
+              readonly runId: RunId | null;
+            }
           >(),
         );
         const pendingBackgroundTasksByNativeThread = yield* Ref.make(
@@ -7160,8 +7164,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const lastKnownOpaqueTasks = yield* Ref.make(
           new Map<string, OrchestrationV2PendingBackgroundTask>(),
         );
-        // Outlives the roster entry, so an unmatched wait can tell a late call from a made-up id.
-        const listedBackgroundTaskIds = yield* Ref.make(new Set<string>());
+        // Outlives the roster entry, so an unmatched wait can tell a late call from a made-up id
+        // and a wake can name the run that started its task.
+        const listedBackgroundTaskRuns = yield* Ref.make(new Map<string, RunId | null>());
         // Roster entries carry only Claude's task id; the timeline item is keyed by the tool call.
         const toolUseIdsByTaskId = yield* Ref.make(new Map<string, string>());
         const claudeMonitors = yield* Ref.make<{
@@ -8185,31 +8190,38 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           });
         });
 
-        const rememberOpaqueTasks = (tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>) =>
-          tasks.length === 0
-            ? Effect.void
-            : Ref.update(lastKnownOpaqueTasks, (current) => {
+        const rememberOpaqueTasks = Effect.fnUntraced(function* (
+          nativeThreadId: string,
+          tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+        ) {
+          if (tasks.length === 0) return;
+          const runId =
+            (yield* Ref.get(lastTurnRouteByNativeThread)).get(nativeThreadId)?.runId ?? null;
+          yield* Ref.update(lastKnownOpaqueTasks, (current) => {
+            const updated = new Map(current);
+            for (const task of tasks) updated.set(task.taskId, task);
+            for (const oldest of updated.keys()) {
+              if (updated.size <= 64) break;
+              updated.delete(oldest);
+            }
+            return updated;
+          }).pipe(
+            Effect.andThen(
+              Ref.update(listedBackgroundTaskRuns, (current) => {
+                if (tasks.every((task) => current.has(task.taskId))) return current;
                 const updated = new Map(current);
-                for (const task of tasks) updated.set(task.taskId, task);
+                for (const { taskId } of tasks) {
+                  if (!updated.has(taskId)) updated.set(taskId, runId);
+                }
                 for (const oldest of updated.keys()) {
-                  if (updated.size <= 64) break;
+                  if (updated.size <= LISTED_BACKGROUND_TASK_IDS_MAX) break;
                   updated.delete(oldest);
                 }
                 return updated;
-              }).pipe(
-                Effect.andThen(
-                  Ref.update(listedBackgroundTaskIds, (current) => {
-                    if (tasks.every((task) => current.has(task.taskId))) return current;
-                    const updated = new Set(current);
-                    for (const task of tasks) updated.add(task.taskId);
-                    for (const oldest of updated) {
-                      if (updated.size <= LISTED_BACKGROUND_TASK_IDS_MAX) break;
-                      updated.delete(oldest);
-                    }
-                    return updated;
-                  }),
-                ),
-              );
+              }),
+            ),
+          );
+        });
 
         const replacePendingBackgroundTasks =
           /* Provider events include streaming deltas; avoid a span for each update. */
@@ -8234,7 +8246,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               }
               return updated;
             });
-            yield* rememberOpaqueTasks(tasks);
+            yield* rememberOpaqueTasks(nativeThreadId, tasks);
             if (tasks.length > 0) {
               yield* markWakeEligibleOpaqueBackgroundTasks(
                 nativeThreadId,
@@ -8284,7 +8296,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 [task.taskId],
               );
             }
-            yield* rememberOpaqueTasks([task]);
+            yield* rememberOpaqueTasks(nativeThreadId, [task]);
             yield* markWakeEligibleOpaqueBackgroundTasks(nativeThreadId, [task.taskId]);
           });
 
@@ -12132,6 +12144,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? [{ kind: "monitor", outcome: "updated" }]
               : [...(reports?.values() ?? [])].map((entry) => entry.report),
           );
+          // A subagent's wake is matched by its child thread. Tasks are listed in start order, so
+          // the last run is the newest this wake reports on.
+          const startedBy =
+            notification?.source.kind === "subagent"
+              ? null
+              : ([...(yield* Ref.get(listedBackgroundTaskRuns))].findLast(
+                  ([taskId, runId]) => runId !== null && reports?.has(taskId),
+                )?.[1] ?? null);
           yield* Effect.logInfo("orchestration-v2.claude-wake-turn-detected", {
             providerSessionId: input.providerSessionId,
             threadId: route.threadId,
@@ -12145,7 +12165,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             providerThreadId: route.providerThreadId,
             driver: CLAUDE_PROVIDER,
             detail: buffered?.detail ?? null,
-            ...(notification === null ? {} : { notification }),
+            ...(notification === null
+              ? {}
+              : {
+                  notification:
+                    startedBy === null ? notification : { ...notification, sourceRunId: startedBy },
+                }),
             clearIfCurrent: retire,
             onRunEndedWithoutStarting: retire,
           });
@@ -16043,6 +16068,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               updated.set(nativeThreadId, {
                 threadId: turnInput.threadId,
                 providerThreadId: turnInput.providerThread.id,
+                runId: turnInput.runId,
               });
               return updated;
             });
@@ -17883,7 +17909,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               );
               const matched = [...new Set(taskIds)].filter((taskId) => roster.has(taskId));
               if (matched.length === 0) {
-                const listed = yield* Ref.get(listedBackgroundTaskIds);
+                const listed = yield* Ref.get(listedBackgroundTaskRuns);
                 if (taskIds.some((taskId) => listed.has(taskId))) {
                   return { matched, unmatchedKind: "finished" as const };
                 }

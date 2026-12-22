@@ -25,6 +25,7 @@ import {
 } from "@t3tools/contracts";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
+import * as Equal from "effect/Equal";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -36,6 +37,7 @@ import {
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
+import { QuickslotsSection } from "./components/QuickslotsSection";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -429,6 +431,24 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onValueChange={(value) => write({ promptSuggestionsEnabled: value })}
                     />
                   </SettingsSection>
+                )}
+                {projectSelected ? null : (
+                  <QuickslotsSection
+                    slots={reference.settings.quickslots}
+                    environmentId={reference.environment.environmentId}
+                    disabled={disabledFor("quickslots")}
+                    managedReason={managed("quickslots")}
+                    trailing={
+                      pendingWrites === 0 &&
+                      displayTargets.some(
+                        ({ settings }) =>
+                          !Equal.equals(settings.quickslots, reference.settings.quickslots),
+                      ) ? (
+                        <MixedValuesLabel projectSelected={projectSelected} />
+                      ) : null
+                    }
+                    onChange={(quickslots) => write({ quickslots })}
+                  />
                 )}
                 {!projectSelected &&
                   targets.map(({ environment }) =>

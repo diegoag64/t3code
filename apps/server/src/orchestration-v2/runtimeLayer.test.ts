@@ -2179,93 +2179,69 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     return parentRun;
   });
 
-  it.effect.each([false, true])(
-    "waits for a subagent after the parent replies (Send now: %s)",
-    (sendNow) =>
-      Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const eventSink = yield* EventSink.EventSinkV2;
-        const parentThreadId = ThreadId.make(`parent-queue-${sendNow}`);
-        const now = yield* DateTime.now;
-        const parentRun = yield* createDelegatingParent(parentThreadId);
-        const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
-        yield* eventSink.write({
-          commandId: CommandId.make(`${parentThreadId}:reply`),
-          events: [
-            {
-              id: EventId.make(`${parentThreadId}:reply`),
-              type: "run.updated",
-              threadId: parentThreadId,
-              runId: parentRun.id,
-              occurredAt: now,
-              payload: { ...parentRun, status: "completed", startedAt: now, completedAt: now },
-            },
-          ],
-        });
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`${parentThreadId}:next`),
-          createdBy: "user",
-          creationSource: "web",
-          threadId: parentThreadId,
-          messageId: MessageId.make(`${parentThreadId}:next`),
-          text: "Follow up.",
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-          deliveryIntent: "auto",
-        });
-        const queued = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.find(
-          (run) => run.status === "queued",
-        );
-        assert.isDefined(queued);
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
-        assert.isTrue(
-          Option.isNone(yield* outbox.get(`effect:${parentThreadId}:next:thread-title.generate`)),
-        );
-        const started = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "run.updated" &&
-              event.payload.id === queued.id &&
-              event.payload.status !== "queued",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkChild({ startImmediately: true }),
-        );
-        if (sendNow) {
-          yield* orchestrator.dispatch({
-            type: "queued-run.start",
-            commandId: CommandId.make(`${parentThreadId}:now`),
+  it.effect("titles a queued prompt when it starts, as its subagent still works", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const parentThreadId = ThreadId.make("parent-queue");
+      const now = yield* DateTime.now;
+      const parentRun = yield* createDelegatingParent(parentThreadId);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${parentThreadId}:next`),
+        createdBy: "user",
+        creationSource: "web",
+        threadId: parentThreadId,
+        messageId: MessageId.make(`${parentThreadId}:next`),
+        text: "Follow up.",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const queued = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.find(
+        (run) => run.status === "queued",
+      );
+      assert.isDefined(queued);
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      assert.isTrue(
+        Option.isNone(yield* outbox.get(`effect:${parentThreadId}:next:thread-title.generate`)),
+      );
+      const started = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.id === queued.id &&
+            event.payload.status !== "queued",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* eventSink.write({
+        commandId: CommandId.make(`${parentThreadId}:reply`),
+        events: [
+          {
+            id: EventId.make(`${parentThreadId}:reply`),
+            type: "run.updated",
             threadId: parentThreadId,
-            runId: queued.id,
-          });
-        } else {
-          yield* eventSink.write({
-            commandId: CommandId.make(`${parentThreadId}:settle`),
-            events: [
-              {
-                id: EventId.make(`${parentThreadId}:settle`),
-                type: "subagent.updated",
-                threadId: parentThreadId,
-                runId: parentRun.id,
-                occurredAt: now,
-                payload: { ...task, status: "completed", completedAt: now, updatedAt: now },
-              },
-            ],
-          });
-        }
-        yield* Fiber.join(started);
-        const final = yield* orchestrator.getThreadProjection(parentThreadId);
-        assert.equal(final.runs.find((run) => run.id === queued.id)?.status, "starting");
-        const titleJob = yield* outbox.get(
-          `effect:command:system:start-queued:${queued.id}:thread-title.generate`,
-        );
-        assert.deepEqual(Option.getOrThrow(titleJob).request, {
-          type: "thread-title.generate",
-          kind: { type: "initial", promptOnly: true, messageId: queued.userMessageId },
-        });
-      }),
+            runId: parentRun.id,
+            occurredAt: now,
+            payload: { ...parentRun, status: "completed", startedAt: now, completedAt: now },
+          },
+        ],
+      });
+      yield* Fiber.join(started);
+      const final = yield* orchestrator.getThreadProjection(parentThreadId);
+      const run = final.runs.find((candidate) => candidate.id === queued.id);
+      assert.equal(run?.status, "starting");
+      assert.equal(run?.sentDuringWorkOfRunId, parentRun.id);
+      const titleJob = yield* outbox.get(
+        `effect:command:system:start-queued:${queued.id}:thread-title.generate`,
+      );
+      assert.deepEqual(Option.getOrThrow(titleJob).request, {
+        type: "thread-title.generate",
+        kind: { type: "initial", promptOnly: true, messageId: queued.userMessageId },
+      });
+    }),
   );
 
   // regression: one coordinator's busy lock held up every other coordinator's question wake

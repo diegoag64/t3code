@@ -1,3 +1,4 @@
+import { awaitedBackgroundTasks } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   type PromptDetails,
   activityScreenshotsLabel,
@@ -366,7 +367,9 @@ interface MessagesTimelineProps {
   detailBehindShell?: boolean;
   runningRunId?: RunId | null;
   promptDiffReadOnly?: boolean;
-  promptDetails?: Pick<PromptDetails, "plans" | "subagents"> | undefined;
+  promptDetails?:
+    | (Pick<PromptDetails, "plans" | "subagents"> & Parameters<typeof awaitedBackgroundTasks>[0])
+    | undefined;
   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
   routeThreadKey: string;
   displayThreadKey?: string;
@@ -875,6 +878,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const prompts = projectPromptTurns(timelineEntries, rawRows, {
     plans: promptDetails?.plans,
     subagents: promptDetails?.subagents,
+    awaitedTasks: promptDetails && awaitedBackgroundTasks(promptDetails),
     checkpoints: turnDiffSummaries,
     runs: runsProp,
     latestRun,

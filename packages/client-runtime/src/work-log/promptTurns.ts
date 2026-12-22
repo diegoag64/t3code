@@ -1,4 +1,6 @@
 import {
+  type OrchestrationV2Notification,
+  type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2Subagent,
   type OrchestrationV2PlanStep,
@@ -39,11 +41,12 @@ import * as Equal from "effect/Equal";
 import { msg, part, plural, type M } from "gt-i18n";
 import { isSteerMessage, resolveUserMessagePresentation } from "../userMessage.ts";
 import {
-  createSubagentWakeMatcher,
+  createBackgroundWakeMatcher,
+  startedByRun,
   isTerminalSubagentStatus,
   type WorkflowOpening,
 } from "../state/subagentRuntime.ts";
-import { backgroundWorkCount } from "../state/threadExecution.ts";
+import { backgroundWorkCount, splitPendingBackgroundWork } from "../state/threadExecution.ts";
 
 type PromptMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {
   readonly id: string;
@@ -78,7 +81,12 @@ export type PromptRun = Pick<OrchestrationV2Run, "id" | "modelSelection"> &
   Partial<
     Pick<
       OrchestrationV2Run,
-      "startedAt" | "completedAt" | "requestedAt" | "status" | "manualContinuationOfRunId"
+      | "startedAt"
+      | "completedAt"
+      | "requestedAt"
+      | "status"
+      | "manualContinuationOfRunId"
+      | "sentDuringWorkOfRunId"
     >
   >;
 
@@ -130,6 +138,8 @@ export type PromptDetails = {
   readonly checkpoints?: readonly ThreadCheckpointSummary[] | undefined;
   readonly plans?: readonly OrchestrationV2PlanArtifact[] | undefined;
   readonly subagents?: readonly OrchestrationV2Subagent[] | undefined;
+  /** Commands and tasks the agent waits on, from `awaitedBackgroundTasks`. */
+  readonly awaitedTasks?: readonly OrchestrationV2PendingBackgroundTask[] | undefined;
 };
 const diffCache = new WeakMap<ThreadCheckpointSummary, ReturnType<typeof promptDiff>>();
 function promptDiff(checkpoint: ThreadCheckpointSummary) {
@@ -201,6 +211,10 @@ export interface PromptTurn {
   readonly changes: readonly PromptDiff[];
   readonly progress: ReturnType<typeof liveProgress>;
   readonly runningCommand: boolean;
+  /** Only this background work is left; the agent picks up again when it ends. */
+  readonly waitingOn: readonly OrchestrationV2PendingBackgroundTask[];
+  /** How the background command that started this card ended, when no prompt did. */
+  readonly commandWake: OrchestrationV2Notification["outcome"] | null;
   readonly finishedAgents: number;
 
   readonly runSource: { readonly threadId: ThreadId; readonly runId: RunId } | null;
@@ -280,11 +294,27 @@ export function promptResumes(
   return resumableRunId != null && turn.runSource?.runId === resumableRunId;
 }
 
+function waitingLabel(tasks: PromptTurn["waitingOn"], resolve: M) {
+  const { userAction, background } = splitPendingBackgroundWork(tasks, resolve);
+  return (background ?? userAction)?.title;
+}
+
+function commandWakeTitle(outcome: NonNullable<PromptTurn["commandWake"]>) {
+  if (outcome === "failed") return msg("Background command failed");
+  return outcome === "cancelled"
+    ? msg("Background command stopped")
+    : msg("Background command finished");
+}
+
 export function promptTurnLabels(turn: PromptTurn, resolve: M) {
   const count = (kind: "command" | "subagent", n: number) =>
     n ? backgroundWorkCount(kind, n, resolve) + (turn.partial ? "+" : "") : null;
   return {
-    title: turn.moved ? resolve(msg("Thread moved")) : turn.title || resolve(msg("Prompt")),
+    title: turn.moved
+      ? resolve(msg("Thread moved"))
+      : turn.commandWake
+        ? resolve(commandWakeTitle(turn.commandWake))
+        : turn.title || resolve(msg("Prompt")),
     source:
       turn.attribution === "automation"
         ? resolve(msg("Automation"))
@@ -298,9 +328,11 @@ export function promptTurnLabels(turn: PromptTurn, resolve: M) {
     status:
       turn.status === "running" && turn.runningCommand
         ? resolve(msg("Running command"))
-        : turn.status
-          ? resolve(statusLabels[turn.status])
-          : resolve(msg("Prompt")),
+        : turn.waitingOn.length
+          ? (waitingLabel(turn.waitingOn, resolve) ?? resolve(statusLabels.waiting))
+          : turn.status
+            ? resolve(statusLabels[turn.status])
+            : resolve(msg("Prompt")),
     duration: turn.durationMs === undefined ? null : formatDuration(turn.durationMs, resolve),
     commands: count("command", turn.commands),
     agents:
@@ -440,7 +472,7 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
   const steerAnswers = new Map<string, string>();
   const galleries = new Map<string, ActivityScreenshots>();
   const steersById = new Map<string, string>();
-  const wakes = createSubagentWakeMatcher();
+  const wakes = createBackgroundWakeMatcher();
   let revealed: string | undefined;
   let submittedPrompt: string | undefined;
   let latestPrompt: string | undefined;
@@ -468,6 +500,7 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
         report: string;
         command: string;
         runningCommand: boolean;
+        commandWake: PromptTurn["commandWake"];
         models: Set<string>;
         agents: Map<string, PromptAgent>;
         agentReports: Map<string, string>;
@@ -526,6 +559,14 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
       current.startedMs += Math.max(0, DateTime.toEpochMillis(resumedAt) - current.endedMs);
     recordRun(runId);
   }
+  function pendingTasks() {
+    return (options.awaitedTasks ?? []).filter(
+      (task) =>
+        task.kind !== "subagent" &&
+        task.runId !== undefined &&
+        current?.runIds.includes(task.runId),
+    );
+  }
   function finish() {
     if (!current) return;
     const {
@@ -548,11 +589,14 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
         (a, b) => agentPriority(a) - agentPriority(b) || (b.started ?? 0) - (a.started ?? 0),
       );
     const activeAgents = agentProviders.filter((a) => isOrchestrationV2WorkActive(a.status));
-    const status =
-      activeAgents.length && current.status === "completed" ? "running" : current.status;
+    const ended = current.status === "completed";
+    const waitingOn = ended && !activeAgents.length ? pendingTasks() : [];
+    const parked = ended && (activeAgents.length > 0 || waitingOn.length > 0);
+    const status = parked ? "running" : current.status;
     const live = promptTurnInProgress({ status });
     if (
       !activeAgents.length &&
+      !waitingOn.length &&
       (status === "completed" || status === undefined || (current.reply?.explicit && live))
     ) {
       if (current.reply) finalReplies.add(current.reply.id);
@@ -577,13 +621,16 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
     latestPrompt = id;
     starts.set(id, {
       changes,
-      progress: live
-        ? (liveProgress(current.steps, report, current.command) ??
-          (activeAgents.length === 1 && activeAgents[0]?.progress
-            ? { label: "", detail: activeAgents[0].progress }
-            : null))
-        : null,
+      progress:
+        live && !waitingOn.length
+          ? (liveProgress(current.steps, report, current.command) ??
+            (activeAgents.length === 1 && activeAgents[0]?.progress
+              ? { label: "", detail: activeAgents[0].progress }
+              : null))
+          : null,
       runningCommand: live && current.runningCommand,
+      waitingOn,
+      commandWake: current.commandWake,
       finishedAgents: agentProviders.filter((a) => isTerminalSubagentStatus(a.status)).length,
       runSource:
         current.threadId && current.runIds.length
@@ -614,7 +661,7 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
     });
     current = undefined;
   }
-  /** The prompt's own turn is over and only its subagents still work, so a message steers it. */
+  /** The prompt's own turn is over and only its background work is left, so a message steers it. */
   function joinsWaitingPrompt(message: PromptMessage, optimistic: boolean) {
     if (
       !current ||
@@ -624,21 +671,25 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
     )
       return false;
     const agents = [...current.agents.values()];
-    if (optimistic) return agents.some((agent) => isOrchestrationV2WorkActive(agent.status));
-    const requestedAt = message.runId && runs.get(message.runId)?.requestedAt;
+    if (optimistic)
+      return (
+        agents.some((agent) => isOrchestrationV2WorkActive(agent.status)) ||
+        pendingTasks().length > 0
+      );
+    const run = message.runId ? runs.get(message.runId) : undefined;
+    if (run?.sentDuringWorkOfRunId && current.runIds.includes(run.sentDuringWorkOfRunId))
+      return true;
+    const requestedAt = run?.requestedAt;
     const turnEndedAt = current.responseRunId && runs.get(current.responseRunId)?.completedAt;
     if (!requestedAt || !turnEndedAt) return false;
-    // Compared with when it was sent, so the card keeps the message after the subagents finish.
+    // Compared with when it was sent, so the card keeps the message after the work finishes.
     const sent = DateTime.toEpochMillis(requestedAt);
-    return (
-      sent >= DateTime.toEpochMillis(turnEndedAt) &&
-      agents.some(
-        (agent) =>
-          agent.started !== null &&
-          agent.started <= sent &&
-          (isOrchestrationV2WorkActive(agent.status) ||
-            (agent.ended !== null && agent.ended > sent)),
-      )
+    if (sent < DateTime.toEpochMillis(turnEndedAt)) return false;
+    return agents.some(
+      (agent) =>
+        agent.started !== null &&
+        agent.started <= sent &&
+        (isOrchestrationV2WorkActive(agent.status) || (agent.ended !== null && agent.ended > sent)),
     );
   }
   function start(
@@ -671,6 +722,7 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
       steps: [],
       command: "",
       runningCommand: false,
+      commandWake: null,
       report: "",
       threadId: null,
       runIds: [],
@@ -713,12 +765,16 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
       const resumed = runs.get(item.runId)?.manualContinuationOfRunId;
       if (resumed && current?.runIds.includes(resumed)) {
         resumeRun(item.runId);
-      } else if (current?.runId && wakes.matches(item, current.runId)) {
+      } else if (
+        (startedByRun(item) && current?.runIds.includes(item.sourceRunId)) ||
+        (current?.runId && wakes.matches(item, current.runId))
+      ) {
         recordRun(item.runId);
       } else {
         finish();
         if (runs.has(item.runId) || options.latestRun?.runId === item.runId) {
           start(id, item.runId, compactTitle(item.summary), "t3code");
+          if (current && item.source.kind === "command") current.commandWake = item.outcome;
         } else {
           starts.set(id, null);
         }

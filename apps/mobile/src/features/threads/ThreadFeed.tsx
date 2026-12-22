@@ -1,3 +1,4 @@
+import { awaitedBackgroundTasks } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   activityScreenshotsLabel,
   type ActivityScreenshots,
@@ -509,7 +510,9 @@ export interface ThreadFeedProps {
   readonly threadTitle: string;
   readonly workspaceRoot?: string | null;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
-  readonly promptDetails?: Pick<PromptDetails, "plans" | "subagents"> | undefined;
+  readonly promptDetails?:
+    | (Pick<PromptDetails, "plans" | "subagents"> & Parameters<typeof awaitedBackgroundTasks>[0])
+    | undefined;
   readonly runs?: ReadonlyArray<PromptRun> | undefined;
   readonly resumableRunId?: RunId | null;
   readonly onResumeRun?: (() => Promise<void>) | null;
@@ -3629,6 +3632,7 @@ function useThreadFeedPresentation(
     checkpoints,
     plans: props.promptDetails?.plans,
     subagents: props.promptDetails?.subagents,
+    awaitedTasks: props.promptDetails && awaitedBackgroundTasks(props.promptDetails),
     submittedMessageId: props.submittedMessageId ?? props.anchorMessageId,
     runs: props.runs ?? [],
     cache: feedCache.promptRows,
