@@ -1054,6 +1054,8 @@ function UserMessageMedia(props: {
   readonly pendingAttachments: QueuedThreadMessage["attachments"];
   readonly environmentId: EnvironmentId;
   readonly maxWidth: number;
+  /** In a prompt card, which reads from its leading edge. */
+  readonly leading: boolean;
   readonly onPressPreview: (source: FilePreviewSource) => void;
   readonly onPlaybackStart: () => void;
 }) {
@@ -1138,7 +1140,12 @@ function UserMessageMedia(props: {
   return collage ? (
     <View
       className="overflow-hidden rounded-[20px] bg-border"
-      style={{ width: 320, maxWidth: "100%", alignSelf: "flex-end", gap: StyleSheet.hairlineWidth }}
+      style={{
+        width: 320,
+        maxWidth: "100%",
+        alignSelf: props.leading ? "flex-start" : "flex-end",
+        gap: StyleSheet.hairlineWidth,
+      }}
     >
       {media.length === 3 ? (
         <View className="flex-row" style={{ gap: StyleSheet.hairlineWidth }}>
@@ -1166,7 +1173,7 @@ function UserMessageMedia(props: {
       <View pointerEvents="none" className="absolute inset-0 rounded-[20px] border border-border" />
     </View>
   ) : (
-    <View className="items-end gap-2">
+    <View className={cn("gap-2", props.leading ? "items-start" : "items-end")}>
       {media.map((item, index) => (
         <View
           // oxlint-disable-next-line react/no-array-index-key -- delivery re-ids attachments; a new key would remount the media
@@ -2922,6 +2929,7 @@ function renderFeedEntry(
                 pendingAttachments={pendingMedia}
                 environmentId={props.environmentId}
                 maxWidth={props.userBubbleMaxWidth}
+                leading={entry.promptPart !== undefined}
                 onPressPreview={props.onPressPreview}
                 onPlaybackStart={props.onPlaybackStart}
               />
@@ -2929,7 +2937,7 @@ function renderFeedEntry(
           ) : null}
           {fileCards ? (
             <View
-              className="items-end"
+              className={entry.promptPart ? "items-start" : "items-end"}
               style={{ maxWidth: props.duoColumns ? "85%" : props.userBubbleMaxWidth }}
             >
               {fileCards.map((file) => {

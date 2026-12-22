@@ -853,7 +853,12 @@ const UserMessage = memo(function UserMessage(props: {
           </Text>
         ) : null}
         {media.length > 0 ? (
-          <UserMessageMedia threadRef={threadRef} attachments={media} maxWidth={mediaWidth} />
+          <UserMessageMedia
+            threadRef={threadRef}
+            attachments={media}
+            maxWidth={mediaWidth}
+            leading={props.entry.promptPart !== undefined}
+          />
         ) : null}
         {fileCards?.map((attachment) => (
           <AttachmentFileCard

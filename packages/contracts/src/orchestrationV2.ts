@@ -4833,6 +4833,8 @@ export const OrchestrationV2ThreadHistoryPage = withRecordIdTable(
     ),
     nextCursor: Schema.NullOr(TrimmedNonEmptyString),
     hasMoreHistory: Schema.Boolean,
+    /** Runs of the page's items, which a bounded snapshot can omit. */
+    runs: Schema.optionalKey(Schema.Array(OrchestrationV2Run)),
     /** Records of the page's subagent items, which a bounded snapshot can omit. */
     subagents: Schema.optionalKey(Schema.Array(OrchestrationV2Subagent)),
     /** Records of the page's message items, which a bounded snapshot can omit. */

@@ -792,10 +792,14 @@ function UserTimelineRow({
     userVideos.length === 0 &&
     regularImages.length > 1 &&
     regularImages.every((image) => image.source?.kind !== "snap-shot");
+  // A prompt card reads from its leading edge and has no bubble for attachments to join.
+  const inCard = Boolean(row.promptTurn || row.promptSteer);
+  const cardAttachmentsClassName =
+    inCard && cn("max-w-full basis-full justify-start", row.promptSteer ? "mt-1 mb-2" : "mb-1");
   // Corners that touch the bubble or a neighbouring message tighten, like the bubble's.
   const mediaCornerClassName = cn(
-    row.groupedWithPrevious && "rounded-tr-md",
-    (mediaAboveText || row.groupedWithNext) && "rounded-br-md",
+    !inCard && row.groupedWithPrevious && "rounded-tr-md",
+    !inCard && (mediaAboveText || row.groupedWithNext) && "rounded-br-md",
   );
   // Files sent without words show as cards, not as a bubble around a name chip.
   const fileCardsOnly =
@@ -977,7 +981,7 @@ function UserTimelineRow({
           !standaloneMedia
             ? "mb-2 max-w-[210px] grid-cols-2 gap-2"
             : loneImage
-              ? "max-w-full"
+              ? cn("max-w-full", inCard && "w-fit")
               : collage
                 ? cn(
                     MEDIA_EDGE_CLASS_NAME,
@@ -1005,7 +1009,8 @@ function UserTimelineRow({
                     standaloneMedia
                       ? cn(
                           MEDIA_EDGE_CLASS_NAME,
-                          "min-h-16 justify-self-end overflow-hidden rounded-2xl",
+                          "min-h-16 overflow-hidden rounded-2xl",
+                          inCard ? "justify-self-start" : "justify-self-end",
                           loneImage && mediaCornerClassName,
                         )
                       : SNAP_SHOT_ATTACHMENT_FRAME_CLASS,
@@ -1095,10 +1100,8 @@ function UserTimelineRow({
 
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
-  const inlineActions =
-    (row.promptTurn || row.promptSteer) && !note && !row.message.attachments?.length;
-  const floatActions =
-    !row.promptTurn && !row.promptSteer && row.groupedWithNext === true && !coarsePointer;
+  const inlineActions = inCard && !note;
+  const floatActions = !inCard && row.groupedWithNext === true && !coarsePointer;
   const messageActions = (
     <div
       className={cn(
@@ -1190,7 +1193,7 @@ function UserTimelineRow({
         "group @container flex flex-col items-end gap-1",
         row.promptSteer && "items-start gap-0",
         inlineActions && "flex-row flex-wrap items-start gap-x-2",
-        inlineActions && row.promptTurn && "flex-nowrap",
+        inlineActions && row.promptTurn && !mediaAboveText && !filesAboveText && "flex-nowrap",
       )}
       data-user-message-attribution={fromAgent ? "agent" : undefined}
     >
@@ -1221,7 +1224,7 @@ function UserTimelineRow({
         </div>
       ) : null}
       {mediaAboveText ? (
-        <div className="flex max-w-[80%] justify-end">
+        <div className={cn("flex max-w-[80%] justify-end", cardAttachmentsClassName)}>
           {/* The heading leads the media so screen readers reach it before the images. */}
           <MessageAuthorHeading>{author}</MessageAuthorHeading>
           {mediaBlock}
@@ -1229,14 +1232,18 @@ function UserTimelineRow({
       ) : null}
       {filesAboveText ? (
         <div
-          className="flex max-w-[80%] flex-col items-end gap-1"
+          className={cn(
+            "flex max-w-[80%] flex-col items-end gap-1",
+            cardAttachmentsClassName,
+            inCard && "items-start",
+          )}
           onCopyCapture={onBodyCopyCapture}
         >
           {mediaAboveText ? null : <MessageAuthorHeading>{author}</MessageAuthorHeading>}
           <UserFileCards
             files={otherUserFiles}
             copyMarkdownFor={fileCopyMarkdown}
-            lastCardClassName="rounded-br-md"
+            lastCardClassName={inCard ? undefined : "rounded-br-md"}
           />
         </div>
       ) : null}
@@ -1251,9 +1258,9 @@ function UserTimelineRow({
             : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
           !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
           folded && expanded && "w-full",
-          (row.promptTurn || row.promptSteer) &&
-            "w-full max-w-full bg-transparent p-0 text-card-foreground",
+          inCard && "w-full max-w-full bg-transparent p-0 text-card-foreground",
           inlineActions && "w-auto flex-1",
+          row.promptSteer && (mediaOnly || fileCardsOnly) && "mt-1",
         )}
         data-user-message-bubble=""
       >
@@ -1319,7 +1326,10 @@ function UserTimelineRow({
                 </div>
               ) : null}
               {fileCardsOnly ? (
-                <div className="flex flex-col items-end gap-1" onCopyCapture={onBodyCopyCapture}>
+                <div
+                  className={cn("flex flex-col gap-1", inCard ? "items-start" : "items-end")}
+                  onCopyCapture={onBodyCopyCapture}
+                >
                   <UserFileCards files={otherUserFiles} copyMarkdownFor={fileCopyMarkdown} />
                 </div>
               ) : null}

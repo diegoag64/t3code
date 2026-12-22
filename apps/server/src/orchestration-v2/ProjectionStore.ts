@@ -11513,7 +11513,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             const rows = conversationOnly
               ? pageItems.filter((row) => isConversationHistoryItem(row.item))
               : pageItems;
-            // A bounded snapshot keeps only recent or active subagents.
+            // A bounded snapshot keeps only the runs and subagents its own rows name.
+            const runIds = new Set(
+              rows.flatMap(({ sourceThreadId, item }) =>
+                item.runId !== null && sourceThreadId === threadId ? [item.runId] : [],
+              ),
+            );
+            const runs =
+              runIds.size === 0
+                ? []
+                : yield* sql<PayloadRow>`
+            SELECT payload_json FROM orchestration_v2_projection_runs
+            WHERE run_id IN (SELECT value FROM json_each(${encodeIdList([...runIds])}))
+              AND +thread_id = ${threadId}
+            ORDER BY +ordinal ASC
+          `.pipe(Effect.flatMap(decodeRows(decodeRunPayload, threadId)));
             const subagentIds = rows.flatMap(({ sourceThreadId, item }) =>
               item.type === "subagent" && sourceThreadId === threadId ? [item.subagentId] : [],
             );
@@ -11558,6 +11572,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               hasMoreHistory,
               ...(hasEarlierUserMessage === true ? { hasEarlierUserMessage: true as const } : {}),
               ...(isDeferredTurnWork ? { deferredTurn: true as const } : {}),
+              ...(runs.length === 0 ? {} : { runs }),
               ...(subagents.length === 0 ? {} : { subagents }),
               ...(messages.length === 0 ? {} : { messages }),
             };

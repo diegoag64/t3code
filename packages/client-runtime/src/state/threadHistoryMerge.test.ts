@@ -1,6 +1,7 @@
 import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2Run,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
@@ -29,6 +30,7 @@ import {
   MAX_AUTO_CONTINUE_HISTORY_PAGES,
   mergeOlderHistoryIntoProjection,
   mergeOlderMessagesIntoProjection,
+  mergeOlderRunsIntoProjection,
   mergeOlderSubagentsIntoProjection,
   mergeRestoredHistoryMessagesIntoProjection,
   nextEarlierHistoryContinuationBudget,
@@ -295,6 +297,24 @@ describe("threadHistoryMerge", () => {
       "item-0",
       "item-1",
     ]);
+  });
+
+  it("adds the runs of older rows in order and keeps the newer record of one already held", () => {
+    const run = (ordinal: number, status: string) =>
+      ({ id: `run-${ordinal}`, ordinal, status }) as unknown as OrchestrationV2Run;
+    const projection = { ...v2Projection, runs: [run(1, "completed"), run(4, "running")] };
+    const merged = mergeOlderRunsIntoProjection(projection, [
+      run(2, "failed"),
+      run(3, "completed"),
+      run(4, "queued"),
+    ]);
+    expect(merged.runs.map(({ ordinal, status }) => [ordinal, status])).toEqual([
+      [1, "completed"],
+      [2, "failed"],
+      [3, "completed"],
+      [4, "running"],
+    ]);
+    expect(mergeOlderRunsIntoProjection(projection, undefined)).toBe(projection);
   });
 
   it("adds older subagent records and keeps the newer record of one already held", () => {
