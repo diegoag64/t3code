@@ -1561,6 +1561,8 @@ export function useComposerSend(input: ComposerSendInput) {
       createdAt: messageCreatedAt,
       updatedAt: messageCreatedAt,
       streaming: false,
+      providerInstanceId: ctxSelectedModelSelection.instanceId,
+      ...(freshArm === undefined ? {} : { freshContext: true }),
       ...(shouldQueueBehindActiveRun
         ? { inputIntent: "queued_turn" as const }
         : phase === "running" && dispatchMode === "steer"

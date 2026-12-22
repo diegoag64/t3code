@@ -10,6 +10,7 @@ import type {
   OrchestrationV2UserMessageInputIntent,
   PlanId,
   ProjectScript as ContractProjectScript,
+  ProviderInstanceId,
   ProviderInteractionMode,
   RunId,
   RuntimeMode,
@@ -90,6 +91,9 @@ export interface ChatMessage {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent | undefined;
+  /** Only on a message the server has not echoed yet. */
+  readonly freshContext?: boolean;
+  readonly providerInstanceId?: ProviderInstanceId;
 }
 
 export interface ProposedPlan {

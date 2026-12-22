@@ -19,6 +19,7 @@ import {
   type PlanId,
   type OrchestrationV2PlanStep,
   type ProviderApprovalDecision,
+  type RunId,
   type RuntimeRequestId,
   type ServerProviderModel,
   type ThreadId,
@@ -282,7 +283,10 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
       const observedChildren = new Map<string, ActiveTurn>();
       const childrenByItemId = new Map<string, ChildContext>();
       const agentTitles = new Map<string, string>();
-      const finishedBackground: Array<BackgroundWorkReport> = [];
+      const finishedBackground: Array<{
+        readonly report: BackgroundWorkReport;
+        readonly runId: RunId;
+      }> = [];
       let wake:
         | { readonly nativeId: string; readonly events: Array<[string, unknown]> }
         | undefined;
@@ -716,14 +720,17 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
           if (status === "running") observedChildren.set(item.itemId, turn);
           else if (observedChildren.delete(item.itemId) && active !== turn)
             finishedBackground.push({
-              kind: item.kind === "subagent" ? "subagent" : "background_task",
-              label: item.objective ?? item.entryId ?? item.fallbackText,
-              outcome:
-                status === "completed"
-                  ? "completed"
-                  : status === "cancelled"
-                    ? "cancelled"
-                    : "failed",
+              runId: turn.input.runId,
+              report: {
+                kind: item.kind === "subagent" ? "subagent" : "background_task",
+                label: item.objective ?? item.entryId ?? item.fallbackText,
+                outcome:
+                  status === "completed"
+                    ? "completed"
+                    : status === "cancelled"
+                      ? "cancelled"
+                      : "failed",
+              },
             });
           const running = observedChildren.has(item.itemId);
           // Muse reveals a subagent's ids over several revisions, so a running child is
@@ -1372,7 +1379,8 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
           else if (!active && !wake) {
             const held = { nativeId: params.turnId, events: [] };
             wake = held;
-            const notification = backgroundWorkNotification(finishedBackground.splice(0));
+            const finished = finishedBackground.splice(0);
+            const notification = backgroundWorkNotification(finished.map(({ report }) => report));
             if (thread?.appThreadId && options.continuationRequests)
               yield* options.continuationRequests.offer({
                 threadId: thread.appThreadId,
@@ -1380,6 +1388,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                 driver: MUSE_PROVIDER,
                 detail: null,
                 ...(notification ? { notification } : {}),
+                sourceRunId: finished.at(-1)?.runId,
                 dispatchIfCurrent: (dispatch) =>
                   wake === held ? Effect.asSome(dispatch) : Effect.succeedNone,
                 clearIfCurrent: () =>

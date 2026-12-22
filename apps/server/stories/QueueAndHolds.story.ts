@@ -24,6 +24,7 @@ describe("Spec: Queue and Holds", () => {
     const send = (thread: ThreadId) =>
       Story.when(Thread.send(thread, "follow-up", { deliveryIntent: "auto" }));
     const build = Thread.ref("follow-up-build");
+    const fresh = Thread.ref("follow-up-fresh");
     const server = Thread.ref("follow-up-dev-server");
     const parent = Thread.ref("follow-up-parent");
     const child = Thread.ref("follow-up-child");
@@ -35,6 +36,14 @@ describe("Spec: Queue and Holds", () => {
         send(build),
         Story.turnStarts(build, "follow-up"),
         joins(build, true),
+      ),
+      story(
+        Story.runningTurn(fresh, "build it"),
+        command(fresh, true),
+        Story.emit(Provider.turnCompleted(fresh)),
+        Story.when(Thread.send(fresh, "follow-up", { deliveryIntent: "auto", freshContext: true })),
+        Story.turnStarts(fresh, "follow-up"),
+        joins(fresh, false),
       ),
       story(
         Story.runningTurn(server, "start the dev server"),

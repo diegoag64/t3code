@@ -3505,6 +3505,7 @@ describe("AntigravityAdapter mid-turn restart recovery", () => {
         );
         assert.equal(completedCmd.turnItem.id, origCmd!.id);
         assert.lengthOf(agy.offers, 1);
+        assert.equal(agy.offers[0]!.sourceRunId, turn1.runId);
         yield* agy.offers[0]!.dispatchIfCurrent!(Effect.void);
         const wake = yield* agy.thread.startTurn("wake", agy.continuation);
         yield* TestClock.adjust("8 seconds");

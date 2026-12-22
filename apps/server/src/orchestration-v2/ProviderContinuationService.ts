@@ -62,6 +62,9 @@ function notificationWithSourceRun(
   ) {
     return notification;
   }
+  if (request.sourceRunId !== undefined) {
+    return { ...notification, sourceRunId: request.sourceRunId };
+  }
   const tasks = providerThreads
     .flatMap((thread) => thread.pendingBackgroundTasks ?? [])
     .filter(

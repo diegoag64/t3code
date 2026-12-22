@@ -30,6 +30,7 @@ import {
   type RuntimeMode,
   mcpServerVariableRecord,
   type ResolvedMcpServer,
+  type RunId,
   type RuntimeRequestId,
   type ThreadTokenUsageSnapshot,
   type ThreadId,
@@ -3528,21 +3529,39 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         const noWakeReports = {
           reports: new Map<string, BackgroundWorkReport>(),
           offered: new Set<string>(),
+          endedRunId: undefined,
         };
         const wakeReports = yield* Ref.make<{
           readonly reports: ReadonlyMap<string, BackgroundWorkReport>;
           readonly offered: ReadonlySet<string>;
+          /** The run that started the work that ended last. */
+          readonly endedRunId: RunId | undefined;
         }>(noWakeReports);
+        const backgroundWorkRuns = new Map<string, RunId>();
+        const rememberBackgroundWorkRun = (id: string, context: ActiveAcpTurn | null) => {
+          if (context === null || context.finalized || backgroundWorkRuns.has(id)) return;
+          backgroundWorkRuns.set(id, context.input.runId);
+          if (backgroundWorkRuns.size > 128) {
+            backgroundWorkRuns.delete(backgroundWorkRuns.keys().next().value!);
+          }
+        };
+        const recordBackgroundWorkEnd = Effect.fnUntraced(function* (runId: RunId | undefined) {
+          if (runId === undefined) return;
+          const context = yield* Ref.get(activeTurn);
+          if (context !== null && !context.promptSettled && !context.finalized) return;
+          yield* Ref.update(wakeReports, (current) => ({ ...current, endedRunId: runId }));
+        });
         const recordWakeReport = Effect.fnUntraced(function* (
           key: string,
           report: BackgroundWorkReport,
         ) {
           const context = yield* Ref.get(activeTurn);
           if (context !== null && !context.promptSettled && !context.finalized) return;
-          yield* Ref.update(wakeReports, ({ reports, offered }) => ({
-            reports: new Map(reports).set(key, report),
-            offered,
+          yield* Ref.update(wakeReports, (current) => ({
+            ...current,
+            reports: new Map(current.reports).set(key, report),
           }));
+          yield* recordBackgroundWorkEnd(backgroundWorkRuns.get(key));
         });
         const continuationRequested = yield* Ref.make<false | "worker" | "provider">(false);
         const continuationGeneration = yield* Ref.make(0);
@@ -3785,6 +3804,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             if (running && (yield* Ref.get(endedBackgroundTaskIds)).has(taskId)) {
               return;
             }
+            if (running) rememberBackgroundWorkRun(taskId, yield* Ref.get(activeTurn));
             yield* Ref.update(runningBackgroundTaskIds, (current) => {
               if (current.has(taskId) === running) return current;
               const next = new Set(current);
@@ -7843,15 +7863,19 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 continuationGeneration,
                 (value) => value + 1,
               );
-              const reports = yield* Ref.modify(wakeReports, ({ reports }) => [
-                reports,
-                { reports, offered: new Set(reports.keys()) },
+              const { reports, endedRunId } = yield* Ref.modify(wakeReports, (current) => [
+                current,
+                {
+                  reports: current.reports,
+                  offered: new Set(current.reports.keys()),
+                  endedRunId: undefined,
+                },
               ]);
-              return Option.some({ route, generation, reports });
+              return Option.some({ route, generation, reports, endedRunId });
             }),
           );
           if (Option.isNone(pending)) return false;
-          const { route, generation, reports } = pending.value;
+          const { route, generation, reports, endedRunId } = pending.value;
           const notification = backgroundWorkNotification([...reports.values()]);
           yield* Effect.logInfo("orchestration-v2.acp-wake-turn-detected", {
             driver,
@@ -7877,6 +7901,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             driver,
             detail: null,
             ...(notification === null ? {} : { notification }),
+            sourceRunId: endedRunId,
             taskIds: [...reports.keys()],
             clearIfCurrent,
             onRunEndedWithoutStarting: clearIfCurrent,
@@ -8036,6 +8061,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 : current,
             );
           } else {
+            yield* recordBackgroundWorkEnd(owner.input.runId);
             const wasAwaited = (yield* Ref.get(detachedAwaitedToolIds)).has(update.toolCallId);
             if (wasAwaited) {
               detachedAwaitedEnded = true;
@@ -8210,7 +8236,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           }
           const terminalKey = sessionScopedId(notification.sessionId, update.terminalId);
           const next = applyAcpAgentTerminalUpdate(agentTerminalsById.get(terminalKey), update);
+          const alreadyEnded = agentTerminalsById.get(terminalKey)?.exitStatus !== undefined;
           agentTerminalsById.set(terminalKey, next);
+          rememberBackgroundWorkRun(terminalKey, context);
+          if (next.exitStatus !== undefined && !alreadyEnded) {
+            yield* recordBackgroundWorkEnd(backgroundWorkRuns.get(terminalKey));
+          }
           if (next.exitStatus !== undefined && agentBackgroundWork !== null) {
             yield* refreshSettledBackgroundRoster(notification.sessionId);
           }
@@ -13301,9 +13332,10 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             // Retain projected terminals during wake drain so monotonic guards reject replayed spawns.
             if (isContinuationTurn) {
               yield* Ref.set(continuationRequested, false);
-              yield* Ref.update(wakeReports, ({ reports, offered }) => ({
+              yield* Ref.update(wakeReports, ({ reports, offered, endedRunId }) => ({
                 reports: new Map([...reports].filter(([key]) => !offered.has(key))),
                 offered: noWakeReports.offered,
+                endedRunId,
               }));
               const takeWakeBuffer = Ref.modify(wakeBuffer, (current) => {
                 const next: Array<EffectAcpSchema.SessionNotification> = [];

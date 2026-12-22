@@ -1269,14 +1269,20 @@ function sentDuringWork(
     "thread" | "runs" | "subagents" | "providerThreads"
   >,
   message: Parameters<typeof isClientPrompt>[0],
+  target: Pick<OrchestrationV2Run, "providerInstanceId" | "freshContext">,
 ): Pick<OrchestrationV2Run, "sentDuringWorkOfRunId"> {
-  if (!isClientPrompt(message)) return {};
+  // A fresh session or another provider never hears of that work, so the prompt stands alone.
+  if (!isClientPrompt(message) || target.freshContext === true) return {};
   const runIds = [
     ...awaitedBackgroundTasks(projection).map((task) => task.runId),
     ...projection.subagents.flatMap((task) =>
       isOrchestrationV2WorkActive(task.status) ? [task.runId] : [],
     ),
-  ].filter((runId) => runId != null);
+  ].filter((runId): runId is RunId => {
+    if (runId == null) return false;
+    const run = projection.runs.find((candidate) => candidate.id === runId);
+    return run === undefined || run.providerInstanceId === target.providerInstanceId;
+  });
   const runId = projection.runs.findLast((run) => runIds.includes(run.id))?.id ?? runIds.at(-1);
   return runId === undefined ? {} : { sentDuringWorkOfRunId: runId };
 }
@@ -3652,7 +3658,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuePosition: null,
         startedAt: null,
         contextHandoffId: activeHandoff?.id ?? null,
-        ...sentDuringWork(projection, queuedMessage),
+        ...sentDuringWork(projection, queuedMessage, queuedRun),
         ...wakeWorkStartedAt(
           projection,
           {
@@ -9564,7 +9570,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : projection.runs.find((run) => run.id === deferred.runId && run.status === "queued");
     const sentByUserFromClient =
       command.steerFollowUpOfRunId === undefined && isClientPrompt(command);
-    const duringWork = sentDuringWork(projection, command);
     const pendingMergeBackTransfers = pendingMergeBackTransfersForThread(projection);
     const queueBehindRun = activeRun ?? worktreeMissingRun ?? steerFollowUpSource ?? deferredRun;
     const startsOrQueuesRun =
@@ -9599,6 +9604,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? tail
         : projection.thread.modelSelection;
     }
+    const duringWork = sentDuringWork(projection, command, {
+      providerInstanceId: modelSelection.instanceId,
+      freshContext,
+    });
     yield* ensureGoalCommandSupported(command, command, modelSelection.instanceId);
     // Client messages resume held queues; server continuations and scheduled tasks do not.
     // Provider failure or usage limits re-hold the queue.

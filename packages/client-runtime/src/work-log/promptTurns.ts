@@ -57,6 +57,9 @@ type PromptMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {
   readonly senderThreadId?: ThreadId | undefined;
   readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
   readonly projectedItem?: OrchestrationV2ProjectedTurnItem;
+  /** Set until the server's copy arrives, which carries these on its item and run. */
+  readonly freshContext?: boolean | undefined;
+  readonly providerInstanceId?: ProviderInstanceId | undefined;
 };
 
 type PromptSource = {
@@ -87,6 +90,7 @@ export type PromptRun = Pick<OrchestrationV2Run, "id" | "modelSelection"> &
       | "status"
       | "manualContinuationOfRunId"
       | "sentDuringWorkOfRunId"
+      | "freshContext"
     >
   >;
 
@@ -628,7 +632,8 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
               ? { label: "", detail: activeAgents[0].progress }
               : null))
           : null,
-      runningCommand: live && current.runningCommand,
+      // Codex leaves a background command's row running after the turn that started it.
+      runningCommand: live && !ended && current.runningCommand,
       waitingOn,
       commandWake: current.commandWake,
       finishedAgents: agentProviders.filter((a) => isTerminalSubagentStatus(a.status)).length,
@@ -670,13 +675,23 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
       resolveUserMessagePresentation(message).attribution !== null
     )
       return false;
+    const run = message.runId ? runs.get(message.runId) : undefined;
+    // Only the session doing the waiting can be steered.
+    const waitingInstance =
+      current.responseRunId && runs.get(current.responseRunId)?.modelSelection.instanceId;
+    const instance = run?.modelSelection.instanceId ?? message.providerInstanceId;
+    if (
+      message.freshContext ||
+      run?.freshContext ||
+      (waitingInstance && instance && instance !== waitingInstance)
+    )
+      return false;
     const agents = [...current.agents.values()];
     if (optimistic)
       return (
         agents.some((agent) => isOrchestrationV2WorkActive(agent.status)) ||
         pendingTasks().length > 0
       );
-    const run = message.runId ? runs.get(message.runId) : undefined;
     if (run?.sentDuringWorkOfRunId && current.runIds.includes(run.sentDuringWorkOfRunId))
       return true;
     const requestedAt = run?.requestedAt;

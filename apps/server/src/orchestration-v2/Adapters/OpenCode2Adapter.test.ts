@@ -2005,11 +2005,61 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         if (end === "stop") yield* turn.interrupt({ requestRuntimeRestart: true });
         else {
           gate.release("script-result");
-          const continuation = yield* startContinuation(thread, yield* Deferred.await(offer));
+          const request = yield* Deferred.await(offer);
+          assert.equal(request.sourceRunId, turn.runId);
+          const continuation = yield* startContinuation(thread, request);
           assert.equal((yield* continuation.awaitTerminal()).status, "completed");
         }
         assert.isFalse(yield* session.hasPendingBackgroundWork!);
       }),
+  );
+
+  it.effect("credits a shell's wake to its run after the shell has already exited", () =>
+    Effect.gen(function* () {
+      const shellID = "sh_build";
+      const gate = makeProviderReplayGate(["exit"]);
+      const offer =
+        yield* Deferred.make<ProviderContinuationRequests.ProviderContinuationRequest>();
+      const { thread } = yield* openResumed(
+        [
+          ...promptSeq(),
+          execStart(),
+          ...toolOk(
+            "call-shell",
+            "shell",
+            { command: "vp build", background: true },
+            [{ type: "text", text: "Launched" }],
+            { shellID },
+          ),
+          ...shellOut("", 0),
+          execOk(),
+          ev("shell.exited", { id: shellID, exit: 0, status: "exited" }, "exit"),
+          ...shellOut("", 0),
+          ev("session.inbox.enqueued", {
+            sessionID: SESSION,
+            inboxID: "msg_shell",
+            item: {
+              type: "synthetic",
+              delivery: "steer",
+              payload: {
+                text: "Build done",
+                metadata: { source: "shell", shellID, state: "completed" },
+              },
+            },
+          }),
+          execStart(),
+          delivered("msg_shell"),
+          textEnded("msg_reply", "Built"),
+          execOk(),
+        ],
+        { replayGate: gate },
+      ).pipe(offerLayer((request) => Deferred.succeed(offer, request).pipe(Effect.asVoid)));
+      const { turn } = yield* thread.turn("hi");
+      gate.release("exit");
+      const request = yield* Deferred.await(offer);
+      assert.equal(request.sourceRunId, turn.runId);
+      yield* (yield* startContinuation(thread, request)).awaitTerminal();
+    }),
   );
 
   it.effect("retains a thread across failed script discovery on resume and reconnect", () =>

@@ -2300,13 +2300,17 @@ describe("buildThreadFeed", () => {
       text: id,
     });
     const cards = (state: {
-      readonly followUp?: "steer" | "separate";
+      readonly followUp?: "steer" | "separate" | "fresh" | "switched";
       readonly awaited?: boolean;
+      readonly openRow?: boolean;
       readonly woke?: RunId | null;
     }) => {
       const feed = buildThreadFeed(
         [
           userMessage(),
+          ...(state.openRow
+            ? [{ ...command(), runId, status: "running" as const, completedAt: null }]
+            : []),
           say("Build started", runId, 2),
           ...(state.followUp
             ? [
@@ -2353,7 +2357,18 @@ describe("buildThreadFeed", () => {
           {
             // Queued before the turn ended, but it reached the agent during the build.
             ...run(nextRunId, 15, 40),
-            ...(state.followUp === "steer" ? { sentDuringWorkOfRunId: runId } : {}),
+            ...(state.followUp && state.followUp !== "separate"
+              ? { sentDuringWorkOfRunId: runId }
+              : {}),
+            ...(state.followUp === "fresh" ? { freshContext: true } : {}),
+            ...(state.followUp === "switched"
+              ? {
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("claudeAgent"),
+                    model: "opus",
+                  },
+                }
+              : {}),
           },
           run(wakeRunId, 45, 50),
         ],
@@ -2369,6 +2384,11 @@ describe("buildThreadFeed", () => {
       });
     };
     expect(cards({ awaited: true })).toEqual(["prompt: Waiting · Build", "Build started"]);
+    // Codex leaves the command's row running after the turn that started it.
+    expect(cards({ awaited: true, openRow: true })[0]).toBe("prompt: Waiting · Build");
+    for (const followUp of ["fresh", "switched"] as const) {
+      expect(cards({ followUp, awaited: true })).toContain("prompt: Completed");
+    }
     expect(cards({ woke: runId })).toEqual([
       "prompt: Completed",
       "Build started",
