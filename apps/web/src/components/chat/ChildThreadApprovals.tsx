@@ -14,8 +14,10 @@ import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { cn } from "~/lib/utils";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
+import { dockedCardClassName } from "./ComposerSurface";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 
 function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
@@ -94,11 +96,25 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   );
 }
 
-export function ChildThreadApprovals({ threadRef }: { threadRef: ScopedThreadRef | null }) {
+export function ChildThreadApprovals({
+  threadRef,
+  docked = false,
+}: {
+  threadRef: ScopedThreadRef | null;
+  /** Sits between the active prompt's card and the composer, so it continues the card. */
+  docked?: boolean;
+}) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
   if (approvals.length === 0) return null;
   return (
-    <div className="mb-2 flex max-h-80 flex-col gap-2 overflow-auto">
+    <div
+      className={cn(
+        "flex max-h-80 flex-col gap-2 overflow-auto",
+        docked
+          ? ["border-x border-border bg-(--prompt-surface) px-3 pb-3", dockedCardClassName]
+          : "mb-2",
+      )}
+    >
       {approvals.map((entry) => (
         <ChildApproval
           key={JSON.stringify([

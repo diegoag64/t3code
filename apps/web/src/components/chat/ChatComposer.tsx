@@ -169,7 +169,7 @@ import {
 } from "./composerContextUndo";
 import { ComposerBanner } from "./ComposerBanner";
 import { ReadAloudBar } from "./ReadAloudBar";
-import { composerMainSurfaceClassName } from "./ComposerSurface";
+import { ComposerSurface, composerMainSurfaceClassName } from "./ComposerSurface";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
 import {
@@ -4967,6 +4967,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : shortcutLabelForCommand(keybindings, "thread.stop", {
         context: { composerEmpty: true, turnRunning: true },
       });
+  // A plain one-line prompt sits between its buttons. Anything taller gets the full width above them.
+  const stacksPrompt =
+    isComposerCollapsedMobile ||
+    hasMultilinePrompt ||
+    activePendingProgress !== null ||
+    keys.length > 0 ||
+    speechInput.state.phase !== "idle" ||
+    speechDownload !== null ||
+    props.resumeCompactionTokens !== null ||
+    offeredPromptSuggestion !== null ||
+    composerAttachmentMediaRow !== null ||
+    composerAttachmentFileList !== null ||
+    (queuedTiles?.length ?? 0) > 0;
   const composerForm = (
     <form
       ref={composerFormRef}
@@ -5092,7 +5105,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             data-chat-composer-surface="true"
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
-              "rounded-2xl transition-[background-color] duration-200",
+              "rounded-[inherit] transition-[background-color] duration-200",
+              !isComposerCollapsedMobile && "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
               isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
               projectSelectionRequired ? "opacity-75" : null,
@@ -5144,7 +5158,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   <button
                     type="button"
                     data-chat-composer-transition-actions="true"
-                    className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
                     disabled={collapsedComposerPrimaryActionDisabled}
                     aria-label={collapsedComposerPrimaryActionLabel}
                     aria-busy={composerSendHeld || isSendBusy || undefined}
@@ -5194,8 +5208,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               }}
               data-chat-composer-body="true"
               className={cn(
-                "relative px-4 pb-2",
-                "pt-3.5 sm:pt-4",
+                "relative row-start-1 min-w-0",
+                stacksPrompt ? "col-span-full px-4 pt-3.5 pb-2" : "col-start-2 px-2 py-3",
                 isComposerCollapsedMobile && "hidden",
               )}
             >
@@ -5304,7 +5318,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     buildContextClipboardFragment={buildContextClipboardFragmentStable}
                     importContextFragment={importContextFragmentStable}
                     skills={selectedProviderSkills}
-                    className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
+                    className={cn(
+                      "min-h-[round(up,calc(1lh+--spacing(2)),1px)]",
+                      showMobilePendingAnswerActions && "max-sm:pb-12",
+                    )}
+                    {...(stacksPrompt ? {} : { placeholderClassName: "truncate" })}
                     onChange={onPromptChangeStable}
                     onCommandKeyDown={onComposerCommandKeyStable}
                     onPageScrollKeyDown={onPageScrollKeyDown}
@@ -5397,7 +5415,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             </div>
 
             {keys.length > 0 ? (
-              <div className="px-3 pb-2">
+              <div className="col-span-full row-start-2 px-3 pb-2">
                 <PastedSecretChips
                   items={keys}
                   savedNames={savedNames}
@@ -5409,9 +5427,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 />
               </div>
             ) : null}
-            <ComposerPromptLengthValidation
-              message={providerInputSubmissionError?.message ?? composerSubmissionError}
-            />
+            <div className="col-span-full row-start-3">
+              <ComposerPromptLengthValidation
+                message={providerInputSubmissionError?.message ?? composerSubmissionError}
+              />
+            </div>
 
             {isComposerCollapsedMobile &&
             speechInput.state.phase === "idle" &&
@@ -5421,15 +5441,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               <div
                 data-chat-composer-footer="true"
                 className={cn(
-                  "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
-                  pendingUserInputs.length > 0 && "pt-2",
+                  "flex min-w-0 flex-nowrap items-center overflow-visible",
+                  stacksPrompt ? "col-span-full row-start-4 px-2 pb-2" : "contents",
                   showMobilePendingAnswerActions &&
                     keys.length === 0 &&
                     speechInput.state.phase === "idle" &&
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+                {composerAttachButton ? (
+                  <div className={stacksPrompt ? "me-2" : "col-start-1 row-start-1 ps-2"}>
+                    {composerAttachButton}
+                  </div>
+                ) : null}
                 {keys.length > 0 ? (
                   <Button
                     type="button"
@@ -5448,16 +5472,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   data-chat-composer-primary-actions-compact={
                     isComposerPrimaryActionsCompact ? "true" : "false"
                   }
-                  className="relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
+                  className={cn(
+                    "relative flex min-w-0 flex-nowrap items-center justify-end",
+                    stacksPrompt ? "ms-auto" : "col-start-3 row-start-1 me-2",
+                    activePendingProgress === null ? "rounded-xl bg-foreground/7" : "gap-2",
+                  )}
                 >
-                  <div
-                    ref={attachExpandedComposerControls}
-                    data-chat-composer-controls="footer"
-                    data-chat-composer-footer-controls="true"
-                    className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
-                  >
-                    {composerControls}
-                  </div>
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
@@ -5511,11 +5531,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 </div>
               </div>
             )}
+            {isComposerCollapsedMobile ? null : (
+              <ComposerSurface.Tray className="col-span-full row-start-5">
+                <div
+                  ref={attachExpandedComposerControls}
+                  data-chat-composer-controls="footer"
+                  data-chat-composer-footer-controls="true"
+                  className="relative flex w-full min-w-0 items-center justify-end gap-0.5 group-data-context-row/composer-surface:w-2/5 [&_button]:text-xs!"
+                >
+                  {composerControls}
+                </div>
+              </ComposerSurface.Tray>
+            )}
             {showInlineRestingControls ? (
-              <div className="h-8">
+              <ComposerSurface.Tray>
                 <div
                   ref={setInlineRestingControlsHost}
-                  className="absolute bottom-2 inset-x-4 min-w-0"
+                  className="flex w-full min-w-0 justify-end group-data-context-row/composer-surface:w-2/5"
                 >
                   <div
                     ref={attachRestingComposerControls}
@@ -5530,7 +5562,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     {composerControls}
                   </div>
                 </div>
-              </div>
+              </ComposerSurface.Tray>
             ) : null}
           </div>
         </div>

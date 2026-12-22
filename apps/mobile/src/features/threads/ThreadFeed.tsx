@@ -530,6 +530,8 @@ export interface ThreadFeedProps {
   readonly onJumpedToMessage?: () => void;
   /** Open at the last user message instead of the end. */
   readonly openAtLastUserMessage?: boolean;
+  /** A subagent's thread is opened to see its work, so its latest prompt starts open. */
+  readonly opensLatestPrompt?: boolean;
   readonly contentInsetEndAdjustment: SharedValue<number>;
   readonly keyboardOffset: number;
   readonly sendingWithKeyboard?: boolean;
@@ -2339,9 +2341,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
             </Text>
           )}
         </View>
-      ) : (
-        promptTop
-      )}
+      ) : null}
     </Animated.View>
   );
 
@@ -2846,7 +2846,7 @@ function renderFeedEntry(
       const intentBadge = entry.userMessageGrouping.continuesSteer
         ? null
         : resolveUserMessageIntentBadge(
-            message.inputIntent,
+            entry.promptSteer && !isSteerMessage(message) ? "steer" : message.inputIntent,
             message.projectedItem?.item.status === "pending",
             props.m,
           );
@@ -3220,7 +3220,7 @@ function renderFeedEntry(
         }
         iconSubtleColor={iconSubtleColor}
         replyActionSize={props.replyActionSize}
-        promptRowId={entry.promptPart === "last" ? entry.id : undefined}
+        promptRowId={entry.promptPart === "last" && !entry.activityPart ? entry.id : undefined}
         onPromptTop={props.onPromptTop}
       />
     );
@@ -3632,6 +3632,7 @@ function useThreadFeedPresentation(
   return {
     presentation: prompts.rows,
     submittedPrompt: prompts.submittedPrompt,
+    latestPrompt: prompts.latestPrompt,
     revealedPrompt: prompts.revealed,
     failedRunIds,
   };
@@ -3739,6 +3740,8 @@ function PerfContentMark(props: { readonly probe: PerfProbe; readonly thread: st
   return null;
 }
 
+const NO_EXPANDED_PROMPTS: ReadonlySet<string> = new Set();
+
 export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const gt = useGT();
   const locale = useLocale();
@@ -3814,7 +3817,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const reflowFrameRef = useRef<number | null>(null);
   const reduceMotion = useReduceMotionEnabled();
   const [focusedSend, setFocusedSend] = useState<string | null>(null);
-  const [expandedPrompts, setExpandedPrompts] = useState<ReadonlySet<string>>(new Set());
+  // Null until a prompt opens or closes here, so only an untouched thread picks its own.
+  const [openedPrompts, setExpandedPrompts] = useState<ReadonlySet<string> | null>(null);
+  const expandedPrompts = openedPrompts ?? NO_EXPANDED_PROMPTS;
   const [interactionState, setInteractionState] = useState<{
     readonly copiedRowId: string | null;
     readonly expandedWorkGroups: Record<string, boolean>;
@@ -4782,6 +4787,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     presentation: basePresentedFeed,
     revealedPrompt,
     submittedPrompt,
+    latestPrompt,
     failedRunIds,
   } = useThreadFeedPresentation(
     props,
@@ -4798,6 +4804,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     setExpandedPrompts(new Set([submittedPrompt]));
   } else if (revealedPrompt && !expandedPrompts.has(revealedPrompt)) {
     setExpandedPrompts(new Set(expandedPrompts).add(revealedPrompt));
+  } else if (props.opensLatestPrompt && openedPrompts === null && latestPrompt) {
+    setExpandedPrompts(new Set([latestPrompt]));
   }
   // Keep these derivations separate so React Compiler can reuse extraData. A fresh
   // extraData makes LegendList recheck fixed sizes for every row, including offscreen ones.
@@ -5679,23 +5687,12 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               workflowOpening,
             })}
             {"activityScreenshots" in info.item && info.item.activityScreenshots && (
-              <View className="mx-2">
+              <View className={info.item.promptTurn || info.item.promptSteer ? "mx-2" : undefined}>
                 <PromptActivity part={info.item.activityPart}>
                   {renderScreenshots(info.item.activityScreenshots, info.item.id)}
                 </PromptActivity>
               </View>
             )}
-            {"promptPart" in info.item &&
-              info.item.promptPart === "last" &&
-              info.item.type !== "message" && (
-                <View className="mt-1 px-1">
-                  <PromptTopButton
-                    onPress={() => onPromptTop(info.item.id)}
-                    tintColor={iconSubtleColor}
-                    size={replyActionSize}
-                  />
-                </View>
-              )}
           </PromptFrame>
           {props.worktreeSetup && info.index === setupAnchorIndex ? (
             <WorktreeSetupCard

@@ -55,6 +55,7 @@ import {
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   AuthOrchestrationOperateScope,
+  isDelegatedAppThread,
   isProviderNativeSubagentThread,
   type RunId,
   type ScopedThreadRef,
@@ -1572,7 +1573,10 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   }, [foldExpansion]);
   const { expandedRuns, failedAnchorsByRun } = foldExpansionState;
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
-  const [expandedPrompts, setExpandedPrompts] = useState<ReadonlySet<string>>(new Set());
+  // Null until a prompt opens or closes here, so only an untouched thread picks its own.
+  const [openedPrompts, setExpandedPrompts] = useState<ReadonlySet<string> | null>(null);
+  // A subagent's thread is opened to see its work, so its latest prompt starts open.
+  const opensLatestPrompt = projection !== null && isDelegatedAppThread(projection.thread);
   const [expandedRows, setExpandedRows] = useState<ReadonlySet<string>>(new Set());
   // Latched from the first rows: the user message the thread opens at, or null for its end.
   const [openAnchorKey, setOpenAnchorKey] = useState<string | null | undefined>(() =>
@@ -1710,7 +1714,11 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       m,
       locale,
     );
-    const { rows: presented, submittedPrompt } = projectPromptTurns(feed, unfolded, {
+    const {
+      rows: presented,
+      submittedPrompt,
+      latestPrompt,
+    } = projectPromptTurns(feed, unfolded, {
       expandedGroups,
       checkpoints,
       plans: projection?.plans,
@@ -1718,7 +1726,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       submittedMessageId,
       runs: projection?.runs ?? [],
       latestRun,
-      expanded: expandedPrompts,
+      expanded: openedPrompts ?? new Set(),
       cache: feedCache.promptRows,
     });
     if (submittedMessageId && focusedSend.current !== submittedMessageId && submittedPrompt) {
@@ -1726,6 +1734,11 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       setOpenAnchorKey(submittedPrompt);
       setTopAnchor(null);
       setExpandedPrompts(new Set([submittedPrompt]));
+      return;
+    }
+    if (opensLatestPrompt && openedPrompts === null && latestPrompt) {
+      // oxlint-disable-next-line react/set-state-in-effect -- The feed is built here for the native List; its first rows decide the open prompt and the opening anchor once.
+      setExpandedPrompts(new Set([latestPrompt]));
       return;
     }
     foldExpansion.syncPresentedFolds(presented);
@@ -1843,7 +1856,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     // Setup and pending rows can arrive before the feed; only its own rows decide the anchor.
     if (openAnchorKey === undefined && presented.length > 0) {
       const anchor = openAtLastUserMessage ? lastUserMessage : undefined;
-      // oxlint-disable-next-line react/set-state-in-effect -- The feed is built here for the native List; its first rows decide the opening anchor once.
       setOpenAnchorKey(anchor?.key ?? null);
       // The anchor reaches the list before its first rows, so it never paints the end first.
       if (anchor) return;
@@ -1965,7 +1977,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     environmentId,
     expandedGroups,
     expandedRows,
-    expandedPrompts,
+    openedPrompts,
+    opensLatestPrompt,
     expandedRuns,
     failedAnchorsByRun,
     feedCache,
@@ -2042,7 +2055,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         });
       },
       resumeRun,
-      togglePrompt: (id) => setExpandedPrompts((current) => toggled(current, id)),
+      togglePrompt: (id) => setExpandedPrompts((current) => toggled(current ?? new Set(), id)),
       goToPromptTop: (rowId) => {
         const items = listedRef.current;
         const end = items.findIndex((item) => item.key === rowId);

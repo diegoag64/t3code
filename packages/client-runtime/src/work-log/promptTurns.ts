@@ -38,7 +38,6 @@ import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import { msg, part, plural, type M } from "gt-i18n";
 import { isSteerMessage, resolveUserMessagePresentation } from "../userMessage.ts";
-import { commandProgramName } from "./commandLabel.ts";
 import {
   createSubagentWakeMatcher,
   isTerminalSubagentStatus,
@@ -201,6 +200,7 @@ function liveProgress(steps: readonly OrchestrationV2PlanStep[], report: string,
 export interface PromptTurn {
   readonly changes: readonly PromptDiff[];
   readonly progress: ReturnType<typeof liveProgress>;
+  readonly runningCommand: boolean;
   readonly finishedAgents: number;
 
   readonly runSource: { readonly threadId: ThreadId; readonly runId: RunId } | null;
@@ -265,6 +265,13 @@ export function promptTurnInProgress(turn: Pick<PromptTurn, "status">) {
   return turn.status === "preparing" || turn.status === "starting" || turn.status === "running";
 }
 
+/** Whether a new message can still affect the prompt; one just sent has no run status yet. */
+export function promptTurnActive(turn: Pick<PromptTurn, "status">, isWorking: boolean) {
+  return turn.status === undefined
+    ? isWorking
+    : promptTurnInProgress(turn) || turn.status === "waiting" || turn.status === "queued";
+}
+
 /** Only the prompt whose last run stopped or failed can pick its work back up. */
 export function promptResumes(
   turn: Pick<PromptTurn, "runSource">,
@@ -288,7 +295,12 @@ export function promptTurnLabels(turn: PromptTurn, resolve: M) {
             : turn.attribution === "t3code"
               ? "T3 Code"
               : null,
-    status: turn.status ? resolve(statusLabels[turn.status]) : resolve(msg("Prompt")),
+    status:
+      turn.status === "running" && turn.runningCommand
+        ? resolve(msg("Running command"))
+        : turn.status
+          ? resolve(statusLabels[turn.status])
+          : resolve(msg("Prompt")),
     duration: turn.durationMs === undefined ? null : formatDuration(turn.durationMs, resolve),
     commands: count("command", turn.commands),
     agents:
@@ -396,6 +408,7 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
   rows: Array<Row & PromptRow>;
   revealed: string | undefined;
   submittedPrompt: string | undefined;
+  latestPrompt: string | undefined;
 } {
   const runs = new Map(options.runs.map((run) => [run.id, run]));
   const diffs = new Map<RunId, PromptDiff>();
@@ -424,11 +437,13 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
   const resolvedErrors = new Set<string>();
   const finalReplies = new Set<string>();
   const finalRenders = new Set<string>();
+  const steerAnswers = new Map<string, string>();
   const galleries = new Map<string, ActivityScreenshots>();
   const steersById = new Map<string, string>();
   const wakes = createSubagentWakeMatcher();
   let revealed: string | undefined;
   let submittedPrompt: string | undefined;
+  let latestPrompt: string | undefined;
   let renderedIds: Set<string> | undefined;
   let compactRunId: RunId | null = null;
   let current:
@@ -442,7 +457,9 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
         threadId: ThreadId | null;
         runIds: RunId[];
         responseRunId: RunId | null;
-        reply: { id: string; explicit: boolean } | undefined;
+        reply: { id: string; messageId: string; explicit: boolean } | undefined;
+        /** The steer whose own run is current, when it was sent while only subagents worked. */
+        joinedSteer?: string;
         renders: string[] | undefined;
         startedMs: number | undefined;
         endedMs: number;
@@ -450,6 +467,7 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
         steps: readonly OrchestrationV2PlanStep[];
         report: string;
         command: string;
+        runningCommand: boolean;
         models: Set<string>;
         agents: Map<string, PromptAgent>;
         agentReports: Map<string, string>;
@@ -465,8 +483,18 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
         endOrdinal: number | undefined;
       }
     | undefined;
+  /** A later response takes the final one's place, so the steer keeps its own answer. */
+  function keepSteerAnswer() {
+    if (!current?.joinedSteer || !current.reply) return;
+    if (current.status !== "completed" && !current.reply.explicit) return;
+    const { id, messageId } = current.reply;
+    for (const row of [...(current.renders ?? []), id, `assistant-meta:${messageId}`])
+      steerAnswers.set(row, current.joinedSteer);
+  }
   function recordRun(runId: RunId | null) {
     if (!current || runId === null) return;
+    keepSteerAnswer();
+    delete current.joinedSteer;
     const run = runs.get(runId);
     current.responseRunId = runId;
     current.reply = undefined;
@@ -475,6 +503,7 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
     current.steps = plans.get(runId) ?? current.steps;
     current.report = "";
     current.command = "";
+    current.runningCommand = false;
     current.status =
       run?.status ?? (options.latestRun?.runId === runId ? options.latestRun.status : undefined);
     if (run) current.models.add(run.modelSelection.model);
@@ -528,6 +557,8 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
     ) {
       if (current.reply) finalReplies.add(current.reply.id);
       if (current.renders) for (const render of current.renders) finalRenders.add(render);
+    } else {
+      keepSteerAnswer();
     }
     const ids = current.runIds;
     const changes = ids.flatMap((id) => diffs.get(id) ?? []);
@@ -543,6 +574,7 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
         images: [...current.screenshots.values()],
       });
     }
+    latestPrompt = id;
     starts.set(id, {
       changes,
       progress: live
@@ -551,6 +583,7 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
             ? { label: "", detail: activeAgents[0].progress }
             : null))
         : null,
+      runningCommand: live && current.runningCommand,
       finishedAgents: agentProviders.filter((a) => isTerminalSubagentStatus(a.status)).length,
       runSource:
         current.threadId && current.runIds.length
@@ -581,6 +614,33 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
     });
     current = undefined;
   }
+  /** The prompt's own turn is over and only its subagents still work, so a message steers it. */
+  function joinsWaitingPrompt(message: PromptMessage, optimistic: boolean) {
+    if (
+      !current ||
+      current.status !== "completed" ||
+      isCompactionCommandMessage(message) ||
+      resolveUserMessagePresentation(message).attribution !== null
+    )
+      return false;
+    const agents = [...current.agents.values()];
+    if (optimistic) return agents.some((agent) => isOrchestrationV2WorkActive(agent.status));
+    const requestedAt = message.runId && runs.get(message.runId)?.requestedAt;
+    const turnEndedAt = current.responseRunId && runs.get(current.responseRunId)?.completedAt;
+    if (!requestedAt || !turnEndedAt) return false;
+    // Compared with when it was sent, so the card keeps the message after the subagents finish.
+    const sent = DateTime.toEpochMillis(requestedAt);
+    return (
+      sent >= DateTime.toEpochMillis(turnEndedAt) &&
+      agents.some(
+        (agent) =>
+          agent.started !== null &&
+          agent.started <= sent &&
+          (isOrchestrationV2WorkActive(agent.status) ||
+            (agent.ended !== null && agent.ended > sent)),
+      )
+    );
+  }
   function start(
     id: string,
     runId: RunId | null,
@@ -610,6 +670,7 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
       switched: false,
       steps: [],
       command: "",
+      runningCommand: false,
       report: "",
       threadId: null,
       runIds: [],
@@ -716,9 +777,10 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
       if (item.type === "todo_list" && item.steps.length && (!item.runId || !plans.has(item.runId)))
         current.steps = item.steps;
       if (item.type === "assistant_message" && !item.streaming) current.report = item.text;
-      if (item.type === "command_execution" && item.status === "running" && !item.monitor)
-        current.command =
-          brief(item.description) || brief(commandProgramName(item.input)) || current.command;
+      if (item.type === "command_execution" && item.status === "running" && !item.monitor) {
+        current.command = brief(item.description) || current.command;
+        current.runningCommand = true;
+      }
     }
     if (item.type === "subagent") {
       if (current.runId) wakes.record(item, current.runId);
@@ -757,8 +819,14 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
   for (const source of sources) {
     const message = source.message;
     if (message?.role === "user") {
-      if (isSteerMessage(message)) {
+      const joins = joinsWaitingPrompt(message, source.optimistic === true);
+      if (joins || isSteerMessage(message)) {
         if (current) {
+          if (joins) {
+            keepSteerAnswer();
+            recordRun(message.runId);
+            current.joinedSteer = source.id;
+          }
           current.steers++;
           current.reply = undefined;
           current.renders = undefined;
@@ -824,7 +892,7 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
         const eligible = explicit ? settled || reply.streaming : settled && !reply?.phase;
         current.reply =
           eligible && (reply?.streaming || /\S/u.test(message.text))
-            ? { id: source.id, explicit }
+            ? { id: source.id, messageId: message.id, explicit }
             : undefined;
       }
     }
@@ -870,7 +938,8 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
     }
     const start = index;
     const gallery = galleries.get(header.id);
-    let galleryRow = header;
+    const steers: Row[] = [];
+    const answers = new Map<string, Row[]>();
     let firstActivity = -1;
     let lastActivity = -1;
     let beforeResponse = turn.expanded;
@@ -878,8 +947,12 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
     while (index < rows.length && !starts.has(rows[index]!.id)) {
       const row = rows[index]!;
       if (beforeResponse) {
+        const answered = answers.get(steerAnswers.get(row.id) ?? "");
         if (finalRenders.has(row.id)) (renders ??= []).push(row);
-        else if (steersById.has(row.id)) galleryRow = row;
+        else if (steersById.has(row.id)) {
+          steers.push(row);
+          answers.set(row.id, []);
+        } else if (answered) answered.push(row);
         else if (finalReplies.has(row.id)) beforeResponse = false;
         else {
           if (firstActivity === -1) firstActivity = index;
@@ -889,6 +962,8 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
       index++;
     }
     const expanded = turn.expanded && start < index;
+    const opening = steers.flatMap((steer) => [steer, ...answers.get(steer.id)!]);
+    const galleryRow = opening.at(-1) ?? header;
     const screenshots: PromptRow = gallery
       ? {
           activityScreenshots: gallery,
@@ -910,19 +985,14 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
       continue;
     }
     let remaining = index - start;
-    if (turn.steers) {
-      for (let i = start; i < index; i++) {
-        const row = rows[i]!;
-        if (steersById.has(row.id)) {
-          result.push(
-            decorate(row, {
-              ...(galleryRow === row ? screenshots : {}),
-              promptSteer: true,
-              promptPart: --remaining ? "middle" : "last",
-            }),
-          );
-        }
-      }
+    for (const row of opening) {
+      result.push(
+        decorate(row, {
+          ...(galleryRow === row ? screenshots : {}),
+          ...(steersById.has(row.id) ? { promptSteer: true } : {}),
+          promptPart: --remaining ? "middle" : "last",
+        }),
+      );
     }
     // Published HTML belongs beside the answer even when expanding Activity reveals
     // more commands between the render and the final text.
@@ -949,6 +1019,10 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
         marker = marker === undefined ? steer : marker + " · " + steer;
         continue;
       }
+      if (opening.includes(row)) {
+        marker = undefined;
+        continue;
+      }
       if (renders && finalRenders.has(row.id)) continue;
       const reply = finalReplies.has(row.id);
       const heading = reply && !renders;
@@ -967,5 +1041,5 @@ export function projectPromptTurns<Row extends { readonly id: string }>(
     }
     appendRenders();
   }
-  return { rows: result, revealed, submittedPrompt };
+  return { rows: result, revealed, submittedPrompt, latestPrompt };
 }

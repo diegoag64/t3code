@@ -414,10 +414,12 @@ export function PromptTurnHeader({
   id,
   createdAt,
   turn,
+  docked = false,
 }: {
   id: string;
   createdAt: string | null;
   turn: PromptTurn;
+  docked?: boolean;
 }) {
   const { onTogglePrompt, timestampFormat, activeThreadEnvironmentId, resumableRunId } =
     use(TimelineRowCtx);
@@ -444,7 +446,9 @@ export function PromptTurnHeader({
         className={cn(
           "group/prompt relative col-start-1 row-start-1 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-0.5 rounded-xl px-4 py-3 text-start transition-colors",
           !turn.expanded &&
-            "border border-border bg-muted/25 not-has-[[data-prompt-action]:hover]:hover:bg-foreground/4",
+            "border border-border not-has-[[data-prompt-action]:hover]:hover:bg-foreground/4",
+          !turn.expanded &&
+            (docked ? "rounded-b-none border-b-0 bg-(--prompt-surface)" : "bg-muted/25"),
         )}
       >
         <h3 className="col-span-3 grid grid-cols-subgrid">

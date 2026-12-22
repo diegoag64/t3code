@@ -4,6 +4,7 @@ import {
   finalResponseLabel,
   type ActivityScreenshots,
   projectPromptTurns,
+  promptTurnActive,
   workFoldLabel,
 } from "@t3tools/client-runtime/work-log/prompt-turns";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
@@ -73,6 +74,7 @@ import {
   useRef,
   useState,
   type ComponentRef,
+  type CSSProperties,
   type ReactNode,
   type Ref,
   type SyntheticEvent,
@@ -136,6 +138,7 @@ import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
+import { dockedCardClassName } from "./ComposerSurface";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -165,7 +168,7 @@ import {
   WorkGroupToggleTimelineRow,
 } from "./TimelineWorkGroupRows";
 import { ViewedImages } from "./TimelineWorkEntryRow";
-import { PromptTopButton, PromptTurnHeader } from "./PromptTurnHeader";
+import { PromptTurnHeader } from "./PromptTurnHeader";
 import { UserMessageRow } from "./TimelineUserMessageRow";
 import {
   AssistantTimelineRow,
@@ -219,11 +222,14 @@ const TIMELINE_LIST_FADE_HEADER = (
 );
 function TimelineListFooter({
   composerInset,
+  docked,
   onGrow,
   status,
   children,
 }: {
   readonly composerInset: number;
+  /** The active prompt's card runs through this content into the composer. */
+  readonly docked: boolean;
   readonly onGrow: (() => void) | undefined;
   readonly status: ReactNode;
   readonly children?: ReactNode;
@@ -242,18 +248,41 @@ function TimelineListFooter({
   }, [onGrow]);
   return (
     <div>
-      <div ref={contentRef}>{children}</div>
+      <div
+        ref={contentRef}
+        className={
+          docked
+            ? cn(
+                "chat-content-lane border-x border-border bg-(--prompt-surface) ps-3.25 pe-3 **:data-[thread-now-line]:gap-2.75",
+                dockedCardClassName,
+              )
+            : undefined
+        }
+      >
+        {children}
+      </div>
       <div className="relative min-h-4 overflow-clip">
         {status === null ? null : (
           <div className="pointer-events-none absolute inset-x-0 top-0">{status}</div>
         )}
-        <div aria-hidden style={{ height: composerInset }} />
-        <div aria-hidden className="h-3 sm:h-4" />
+        <div
+          aria-hidden
+          // The inset includes the composer overlay's own top padding, which a docked card covers.
+          // One more pixel closes the seam when the composer lands between two.
+          className={
+            docked
+              ? "h-[calc(var(--composer-inset)-(--spacing(1.5))-1px)] sm:h-[calc(var(--composer-inset)-(--spacing(2))-1px)]"
+              : "h-(--composer-inset)"
+          }
+          style={{ "--composer-inset": `${composerInset}px` } as CSSProperties}
+        />
+        {docked ? null : <div aria-hidden className="h-3 sm:h-4" />}
       </div>
     </div>
   );
 }
 
+const NO_EXPANDED_PROMPTS: ReadonlySet<string> = new Set();
 const EMPTY_TIMELINE_SKILLS: ReadonlyArray<ProviderMentionSkill> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   animated: false,
@@ -319,6 +348,12 @@ interface MessagesTimelineProps {
   /** Which request is waiting, so a second one of the same kind is announced too. */
   awaitingRequestId?: string | null;
   footer?: ReactNode;
+  /** The composer below can take the latest prompt's card as its top. */
+  canDockPrompt?: boolean;
+  /** A subagent's thread is opened to see its work, so its latest prompt starts open. */
+  opensLatestPrompt?: boolean;
+  /** Whether the latest prompt's card currently meets the composer. */
+  onPromptDockedChange?: (docked: boolean) => void;
   /** A transient line in the timeline's existing end padding. */
   footerStatus?: ReactNode;
 
@@ -456,6 +491,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   worktreeSetup = null,
   footer = null,
   footerStatus = null,
+  canDockPrompt = false,
+  opensLatestPrompt = false,
+  onPromptDockedChange,
   onCancelWorktreeSetup,
   retryableWorkspacePreparationRunIds = EMPTY_RUN_IDS,
   onRetryWorkspacePreparation,
@@ -553,9 +591,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     findOpenAtOpening: findOpen,
   }));
   const [focusedSend, setFocusedSend] = useState<string | null>(null);
-  const [expandedPrompts, setExpandedPrompts] = useState<ReadonlySet<string>>(
-    () => listState.rememberedPosition?.disclosures?.prompts ?? new Set(),
+  // Null until a prompt opens or closes here, so only an untouched thread picks its own.
+  const [openedPrompts, setExpandedPrompts] = useState<ReadonlySet<string> | null>(
+    () => listState.rememberedPosition?.disclosures?.prompts ?? null,
   );
+  const expandedPrompts = openedPrompts ?? NO_EXPANDED_PROMPTS;
   const [expandedRunIds, setExpandedRunIds] = useState<ReadonlySet<RunId>>(
     () => listState.rememberedPosition?.disclosures?.runs ?? new Set(),
   );
@@ -604,7 +644,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     paintedExpandedWorkGroupIds = rememberedPosition?.disclosures?.workGroups ?? new Set();
     paintedExpandedAttemptIds = rememberedPosition?.disclosures?.attempts ?? new Set();
     setFocusedSend(null);
-    setExpandedPrompts(rememberedPosition?.disclosures?.prompts ?? new Set());
+    setExpandedPrompts(rememberedPosition?.disclosures?.prompts ?? null);
     setExpandedRunIds(paintedExpandedRunIds);
     setExpandedWorkGroupIds(paintedExpandedWorkGroupIds);
     setExpandedAttemptIds(paintedExpandedAttemptIds);
@@ -845,7 +885,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealId: citedEntry?.id ?? (findActive ? activeFindMatch?.entryId : undefined),
     keepVisible: (row, resolved) =>
       row.kind === "worktree-setup" ||
-      row.kind === "context-compaction" ||
+      (row.kind === "context-compaction" && (row.active || row.failed === true)) ||
       (row.kind === "work" &&
         row.groupedEntries.some((entry) => entry.tone === "error" && !resolved.has(entry.id))),
   });
@@ -859,6 +899,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
     setExpandedPrompts(new Set([prompts.submittedPrompt]));
   } else if (!identityChanged && prompts.revealed && !expandedPrompts.has(prompts.revealed)) {
     setExpandedPrompts(new Set(expandedPrompts).add(prompts.revealed));
+  } else if (
+    !identityChanged &&
+    opensLatestPrompt &&
+    openedPrompts === null &&
+    prompts.latestPrompt
+  ) {
+    setExpandedPrompts(new Set([prompts.latestPrompt]));
   }
   const rows = useStableRows(prompts.rows, listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
@@ -1151,6 +1198,28 @@ const ConversationTimeline = memo(function ConversationTimeline({
         onSizeChanged: handleAnchorSizeChanged,
       }
     : undefined;
+  const lastPromptIndex = rows.findLastIndex((row) => row.promptTurn !== undefined);
+  const lastPrompt = rows[lastPromptIndex]?.promptTurn;
+  // Only a prompt that a new message can still affect joins the composer.
+  const dockedFromIndex =
+    canDockPrompt && lastPrompt && promptTurnActive(lastPrompt, isWorking) ? lastPromptIndex : -1;
+  const reportPromptDocked = useStableCallback(() => {
+    if (!onPromptDockedChange) return;
+    if (dockedFromIndex < 0) {
+      onPromptDockedChange(false);
+      return;
+    }
+    const state = listRef.current?.getState?.();
+    const viewport = listRef.current?.getScrollableNode();
+    if (!state || !viewport || state.data !== rows) return;
+    const header = state.elementAtIndex(dockedFromIndex);
+    onPromptDockedChange(
+      header
+        ? header.getBoundingClientRect().top <
+            viewport.getBoundingClientRect().bottom - contentInsetEndAdjustment
+        : dockedFromIndex < (state.startBuffered ?? 0),
+    );
+  });
   const maintainVisibleContentPosition = {
     data: true,
     size: true,
@@ -1225,6 +1294,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     minimapRefreshFrameRef.current = requestAnimationFrame(() => {
       minimapRefreshFrameRef.current = null;
       refreshMinimap();
+      reportPromptDocked();
     });
   });
 
@@ -1232,6 +1302,23 @@ const ConversationTimeline = memo(function ConversationTimeline({
   useLayoutEffect(() => {
     if (!restoringThreadPosition) scheduleMinimapRefresh();
   }, [restoringThreadPosition, scheduleMinimapRefresh]);
+
+  const promptDocks = dockedFromIndex >= 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the composer lets go of a finished card in the same paint, not a frame later
+  useLayoutEffect(() => {
+    if (!promptDocks) onPromptDockedChange?.(false);
+  }, [promptDocks, onPromptDockedChange]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a new last card or composer height moves the point where they meet without a scroll event
+  useLayoutEffect(() => {
+    scheduleMinimapRefresh();
+  }, [
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Each of these changes where the card and the composer meet.
+    dockedFromIndex,
+    contentInsetEndAdjustment,
+    listIdentityKey,
+    scheduleMinimapRefresh,
+  ]);
 
   // The measurement the last remember wrote, so a follow release can rewrite
   // it without reading render state from a listener.
@@ -1919,7 +2006,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             />
           ))
       : null;
-  const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
+  const renderItem = ({ item, index }: { item: MessagesTimelineRow; index: number }) => (
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
       <div
@@ -1935,7 +2022,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            <TimelineRowContent
+              row={item}
+              docked={dockedFromIndex >= 0 && index >= dockedFromIndex}
+            />
           </AudioPreviewUnmountContext>
         </div>
       </div>
@@ -1944,6 +2034,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const listExtraData = {
     identity: listIdentityKey,
     rowCount: rows.length,
+    dockedFromIndex,
     sharedState,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
@@ -1951,6 +2042,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const timelineListFooter = (
     <TimelineListFooter
       composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
+      docked={dockedFromIndex >= 0}
       onGrow={onFooterGrow}
       status={footerStatus}
     >
@@ -2048,6 +2140,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
               dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
               {...(alwaysRender ? { alwaysRender } : {})}
               onLoad={handleListLoad}
+              // Outlasts docking, so a short thread stays put when its prompt finishes.
+              alignItemsAtEnd={canDockPrompt && lastPromptIndex >= 0}
               {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
               contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
               maintainScrollAtEnd={maintainScrollAtEnd}
@@ -2317,7 +2411,14 @@ function activityContentClass(row: TimelineRow, workLog: boolean) {
   }
 }
 
-const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+const TimelineRowContent = memo(function TimelineRowContent({
+  row,
+  docked = false,
+}: {
+  row: TimelineRow;
+  /** Within the active prompt's card, which continues into the composer below. */
+  docked?: boolean;
+}) {
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
     row.kind === "event" &&
@@ -2332,12 +2433,12 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
     (row.kind === "work-toggle" || row.kind === "work-live" || row.kind === "thinking") &&
     row.expanded === true;
 
+  // Rows that stay visible while the active prompt is closed keep its card connected.
+  const inCard = docked || row.promptPart !== undefined;
   const inset = row.activityPart && !row.activityScreenshots;
-  // The answer's own action row holds the prompt's "Go to top" button.
-  const answerActions =
-    !row.activityPart &&
-    (row.kind === "assistant-meta" ||
-      (row.kind === "message" && row.message.role === "assistant" && row.showAssistantMeta));
+  // The gallery brings the panel's own margins, so only the answer above it is padded.
+  const answersAboveGallery =
+    row.activityScreenshots !== undefined && !row.promptTurn && !row.promptSteer;
   // Disclosures bring their own padding, so their hover fill sits evenly inside the panel.
   const activityDisclosure =
     inset &&
@@ -2368,19 +2469,26 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
   return (
     <div
       className={cn(
-        !row.promptPart && spacing,
-        row.promptPart && !row.promptTurn && !row.promptSteer && "pb-3",
-        row.promptPart &&
-          (row.promptPart === "first" || row.promptPart === "middle") &&
-          "relative before:absolute before:inset-x-0 before:-bottom-px before:-z-1 before:h-0.5 before:bg-card",
+        !inCard && spacing,
+        inCard && !row.promptTurn && !row.promptSteer && !answersAboveGallery && "pb-3",
+        (docked || row.promptPart === "first" || row.promptPart === "middle") &&
+          "relative before:absolute before:inset-x-0 before:-bottom-px before:-z-1 before:h-0.5 before:bg-(--prompt-surface,var(--card))",
         inset && (row.activityPart === "first" || row.activityPart === "middle") && "pb-0",
-        row.promptPart && "border-x border-border bg-card text-card-foreground",
-        row.promptPart && !inset && !row.promptTurn && !row.promptSteer && "px-3",
+        docked && dockedCardClassName,
+        inCard && "border-x border-border bg-(--prompt-surface,var(--card)) text-card-foreground",
+        inCard &&
+          !inset &&
+          !answersAboveGallery &&
+          !row.promptTurn &&
+          !row.promptSteer &&
+          (row.promptPart ? "px-3" : "ps-2.5 pe-3"),
         row.promptTurn && "group/prompt-row relative",
         // The gallery can be the whole panel, in the prompt's or the steer's own row.
         row.activityScreenshots && row.activityPart === "only" && "pb-3",
         (row.promptPart === "first" || row.promptPart === "only") && "rounded-t-xl border-t",
-        (row.promptPart === "last" || row.promptPart === "only") && "mb-2 rounded-b-xl border-b",
+        (row.promptPart === "last" || row.promptPart === "only") &&
+          !docked &&
+          "mb-2 rounded-b-xl border-b",
         row.promptTurn?.expanded === false && "border-0 bg-transparent",
         (row.kind === "message" && row.message.role === "assistant") ||
           row.kind === "assistant-meta"
@@ -2395,7 +2503,12 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       data-message-role={row.kind === "message" ? row.message.role : undefined}
     >
       {row.promptTurn ? (
-        <PromptTurnHeader id={row.id} createdAt={row.createdAt} turn={row.promptTurn} />
+        <PromptTurnHeader
+          id={row.id}
+          createdAt={row.createdAt}
+          turn={row.promptTurn}
+          docked={docked}
+        />
       ) : null}
       {row.promptTurn?.expanded === false ? null : (
         <div className={inset ? activityPanelClass(row.activityPart) : "contents"}>
@@ -2406,7 +2519,9 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
             className={
               inset && !activityDisclosure
                 ? activityContentClass(row, isWorkLogRow || isWorkLogEvent)
-                : "contents"
+                : answersAboveGallery
+                  ? "px-3 pb-3"
+                  : "contents"
             }
           >
             {row.finalResponse && <FinalResponseHeading />}
@@ -2461,11 +2576,6 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
               part={row.activityPart}
             />
           )}
-        </div>
-      )}
-      {row.promptPart === "last" && !answerActions && (
-        <div className={cn("mt-2 flex", inset ? "px-2.5" : "-ms-0.5")}>
-          <PromptTopButton rowId={row.id} />
         </div>
       )}
     </div>

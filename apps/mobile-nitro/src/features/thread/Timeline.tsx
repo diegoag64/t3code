@@ -315,7 +315,6 @@ const USER_OUTER_LAYOUT = {
   alignItems: "flex-end",
   gap: 6,
 } as const;
-const PROMPT_TOP_LAYOUT = { paddingLeft: 8, paddingTop: 4 } as const;
 const PROMPT_STEER_LAYOUT = {
   marginHorizontal: 8,
   marginBottom: 8,
@@ -959,7 +958,9 @@ const AssistantMessage = memo(function AssistantMessage(props: {
   const hasText = text.trim().length > 0;
   if (!hasText && attachments.length === 0) return null;
   const promptTop =
-    props.entry.promptPart === "last" ? <PromptTopButton rowId={props.entry.id} /> : null;
+    props.entry.promptPart === "last" && !props.entry.activityPart ? (
+      <PromptTopButton rowId={props.entry.id} />
+    ) : null;
   return (
     <View layout={props.showMeta ? ASSISTANT_OUTER_META : ASSISTANT_OUTER_COMPACT}>
       {hasText ? (
@@ -1023,9 +1024,7 @@ const AssistantMessage = memo(function AssistantMessage(props: {
             </Text>
           )}
         </View>
-      ) : (
-        promptTop
-      )}
+      ) : null}
     </View>
   );
 });
@@ -2131,11 +2130,6 @@ export const TimelineEntry = memo(function TimelineEntry(props: { readonly row: 
           <PromptActivity part={entry.activityPart}>
             <ScreenshotDisclosure gallery={entry.activityScreenshots} />
           </PromptActivity>
-        )}
-        {entry.promptPart === "last" && entry.type !== "message" && (
-          <View layout={PROMPT_TOP_LAYOUT}>
-            <PromptTopButton rowId={entry.id} />
-          </View>
         )}
       </PromptFrame>
     </View>

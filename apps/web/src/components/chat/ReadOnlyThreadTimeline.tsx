@@ -7,6 +7,7 @@ import {
 import { createQuestionHistoryProjector } from "@t3tools/client-runtime/state/thread-requests";
 import {
   EnvironmentId,
+  isDelegatedAppThread,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
@@ -106,6 +107,7 @@ export function ReadOnlyThreadTimeline(props: {
             runningRunId={runningRunId}
             turnDiffSummaries={NO_TURN_DIFFS}
             promptDetails={projection}
+            opensLatestPrompt={isDelegatedAppThread(projection.thread)}
             runs={projection.runs}
             routeThreadKey={threadKey}
             onOpenThread={ignore}

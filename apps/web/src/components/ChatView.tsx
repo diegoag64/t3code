@@ -106,7 +106,7 @@ import {
   type ResponseContextRecord,
   type ChatFileAttachment,
   type EnvironmentId,
-  type MessageId,
+  isDelegatedAppThread,
   type ModelSelection,
   type PreviewAnnotationPayload,
   ProviderInstanceId,
@@ -606,6 +606,8 @@ function createPromptHistoryReader(input: {
 const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title ?? null;
 const selectShellWorktreePath = (shell: EnvironmentThreadShell | null) =>
   shell?.worktreePath ?? null;
+
+const ignoreTimelineAnchor = () => {};
 
 export default function ChatView(props: ChatViewProps) {
   const gt = useGT();
@@ -1351,32 +1353,7 @@ export default function ChatView(props: ChatViewProps) {
       ? null
       : visibleThreadError;
 
-  const [timelineAnchor, setTimelineAnchor] = useState<{
-    readonly threadKey: string | null;
-    readonly messageId: MessageId | null;
-  }>({ threadKey: activeThreadKey, messageId: null });
-  if (timelineAnchor.threadKey !== activeThreadKey) {
-    setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
-  }
-  const timelineAnchorMessageId = timelineAnchor.messageId;
-  // LegendList never recomputes anchored end-space geometry, leaving phantom scroll range after content fits.
-  const anchorRunSettled = (() => {
-    if (timelineAnchorMessageId === null) return false;
-    const anchorRun = serverProjection?.runs.find(
-      (run) => run.userMessageId === timelineAnchorMessageId,
-    );
-    if (anchorRun === undefined) return false;
-    return (
-      anchorRun.status !== "preparing" &&
-      anchorRun.status !== "queued" &&
-      anchorRun.status !== "starting" &&
-      anchorRun.status !== "running" &&
-      anchorRun.status !== "waiting"
-    );
-  })();
-  if (anchorRunSettled) {
-    setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
-  }
+  const [promptDocked, setPromptDocked] = useState(false);
   const storedRightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
   );
@@ -1987,8 +1964,7 @@ export default function ChatView(props: ChatViewProps) {
           plans: serverProjection.plans,
         }),
   };
-  const needsChatViewWorkEntries =
-    timelineAnchorMessageId !== null || anchoredTimelineMessages.length > 0;
+  const needsChatViewWorkEntries = anchoredTimelineMessages.length > 0;
   // ThreadTimeline derives the full work log. ChatView only needs work rows for scroll
   // anchoring and feedback placement; otherwise keep user messages and question cards (for answer folding).
   const serverTimelineRows = serverVisibleTurnItems.filter(
@@ -2671,7 +2647,6 @@ export default function ChatView(props: ChatViewProps) {
     onTimelineAnchorSizeChangedStable,
     onTimelineFooterGrowStable,
     onIsAtEndChangeStable,
-    anchorNewTurn,
     attachTimelineViewport,
     attachComposerOverlay: attachFollowComposerOverlay,
   } = useTimelineFollow({
@@ -2686,9 +2661,12 @@ export default function ChatView(props: ChatViewProps) {
     activeActivityRun,
     activeRunningTurnId,
     timelineEntries,
-    timelineAnchorMessageId,
-    setTimelineAnchor,
+    // The latest prompt's card grows up from the composer, so nothing anchors near the top.
+    timelineAnchorMessageId: null,
+    setTimelineAnchor: ignoreTimelineAnchor,
   });
+  // A sent prompt takes its place on the composer, also from a scrolled-up timeline.
+  const dockNewTurn = () => scrollToEnd(true);
 
   useFocusComposerOnThreadOpen(
     activeThreadRef,
@@ -3717,7 +3695,7 @@ export default function ChatView(props: ChatViewProps) {
     setFeedbackSubmissionsByThreadKey,
     setThreadError,
     setKeepFullHistory,
-    anchorNewTurn,
+    anchorNewTurn: dockNewTurn,
     acknowledgeActiveThreadWoke,
     onSideChat: sideChat.available ? sendSideChatStable : undefined,
     sideChatDisabledReason,
@@ -3954,6 +3932,7 @@ export default function ChatView(props: ChatViewProps) {
     ]
       .filter((part) => part !== null)
       .join(" · ") || null;
+  const canDockPrompt = !isDraftHeroState && !showProviderSubagentBar;
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
   const timelineFooter =
@@ -4352,6 +4331,11 @@ export default function ChatView(props: ChatViewProps) {
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
                   footer={timelineFooter}
+                  canDockPrompt={canDockPrompt}
+                  opensLatestPrompt={
+                    serverProjection !== null && isDelegatedAppThread(serverProjection.thread)
+                  }
+                  onPromptDockedChange={setPromptDocked}
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (
                       <ThreadSyncStatus phase={shownThreadSyncPhase} />
@@ -4396,7 +4380,7 @@ export default function ChatView(props: ChatViewProps) {
                   timestampFormat={timestampFormat}
                   workspaceRoot={activeWorkspaceRoot}
                   skills={timelineSkills}
-                  anchorMessageId={timelineAnchorMessageId}
+                  anchorMessageId={null}
                   onAnchorReady={onTimelineAnchorReadyStable}
                   onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
                   contentInsetEndAdjustment={composerTimelineInset}
@@ -4440,6 +4424,12 @@ export default function ChatView(props: ChatViewProps) {
                   : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
               }
             >
+              {canDockPrompt ? (
+                // The latest card ends at the composer, so it must not show again in the margin below.
+                <div aria-hidden className="chat-composer-lane absolute inset-x-0 bottom-0">
+                  <div className="mx-auto h-[calc(env(safe-area-inset-bottom)+2.5rem)] max-w-(--chat-content-max-width) bg-background" />
+                </div>
+              ) : null}
               <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
                 <div
                   data-chat-composer-stack="true"
@@ -4473,9 +4463,15 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
-                    <ChildThreadApprovals threadRef={activeThreadRef} />
+                    <ChildThreadApprovals
+                      threadRef={activeThreadRef}
+                      docked={promptDocked && canDockPrompt}
+                    />
                     <div className="relative">
-                      <ComposerSurface.Shell contextRow={showComposerContextStrip}>
+                      <ComposerSurface.Shell
+                        contextRow={showComposerContextStrip}
+                        promptDocked={promptDocked && canDockPrompt}
+                      >
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}
@@ -4682,7 +4678,7 @@ export default function ChatView(props: ChatViewProps) {
                         <div className="min-h-0">
                           <div
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
-                            className="relative z-0"
+                            className="relative z-0 group-has-data-chat-composer-tray/composer-surface:absolute group-has-data-chat-composer-tray/composer-surface:bottom-0 group-has-data-chat-composer-tray/composer-surface:start-0 group-has-data-chat-composer-tray/composer-surface:z-20 group-has-data-chat-composer-tray/composer-surface:w-3/5"
                           >
                             {showComposerContextStrip && (
                               <div className="pointer-events-auto">

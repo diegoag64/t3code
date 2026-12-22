@@ -39,9 +39,12 @@ import { PromptTopButton } from "./PromptTurnHeader";
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
-  const activity = row.activityPart;
-  // The last answer's actions stay visible: hidden, they would read as a gap under the text.
+  // An answer to a steer can carry the Activity panel's gallery without being part of it.
+  const activity = row.activityScreenshots ? undefined : row.activityPart;
   const closesPrompt = row.promptPart === "last" && !activity;
+  // Hidden actions read as a gap under the text, so a card shows an answer's and drops a note's.
+  const answersPrompt = row.promptPart !== undefined && !activity;
+  const showMeta = row.showAssistantMeta && (!activity || row.promptPart === "last");
   // The timeline holds a streaming message's row while only its text grows.
   const liveText = useAssistantMessageText(
     row.message.streaming ? ctx.threadRef : null,
@@ -115,19 +118,19 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
-        {!row.showAssistantMeta &&
+        {!showMeta &&
         !row.assistantMetaBelow &&
         row.projectedItem?.item.status === "interrupted" ? (
           <div className="mt-1.5 flex">
             <AssistantStatusBadge status="interrupted" />
           </div>
         ) : null}
-        {row.showAssistantMeta ? (
+        {showMeta ? (
           <AssistantMessageMeta
-            className={closesPrompt ? "-ms-1.5 mt-2 gap-1" : "mt-1.5"}
+            className={answersPrompt ? "-ms-1.5 mt-2 gap-1" : "mt-1.5"}
             projectedItem={row.projectedItem}
             message={row.message}
-            alwaysVisible={closesPrompt}
+            alwaysVisible={answersPrompt}
             promptRowId={closesPrompt ? row.id : undefined}
             showTimestamp={!row.promptPart}
             showCopyButton={row.showAssistantCopyButton}

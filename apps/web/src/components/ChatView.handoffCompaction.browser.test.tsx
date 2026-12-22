@@ -72,6 +72,11 @@ function coldClaudeThread(threadId = "thread-claude") {
   return { ...thread, providerThreads: [providerThread] };
 }
 
+// Without the app's styles the timeline has no height limit, and end alignment would grow it forever.
+const timelineHeight = document.createElement("style");
+timelineHeight.textContent = "[data-assistant-citation-viewport] > * { max-height: 600px; }";
+document.head.append(timelineHeight);
+
 it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
   const thread = coldClaudeThread();
   using _environment = installFakeEnvironment([thread], {

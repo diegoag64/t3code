@@ -24,7 +24,7 @@ import {
   transitionThreadHistoryAutoLoad,
   type ThreadHistoryAutoLoadState,
 } from "@t3tools/client-runtime/state/threads";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, isDelegatedAppThread, ThreadId } from "@t3tools/contracts";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type * as React from "react";
@@ -301,14 +301,17 @@ export function LinkedThreadView(props: {
           resolve: m,
           locale,
         });
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const { rows: feed } = projectPromptTurns(source, source, {
+  const [expanded, setExpanded] = useState<ReadonlySet<string> | null>(null);
+  const { rows: feed, latestPrompt } = projectPromptTurns(source, source, {
     plans: projection?.plans,
     subagents: projection?.subagents,
-    expanded,
+    expanded: expanded ?? new Set(),
     runs: projection?.runs ?? [],
     cache: feedCache.promptRows,
   });
+  if (expanded === null && projection && latestPrompt && isDelegatedAppThread(projection.thread)) {
+    setExpanded(new Set([latestPrompt]));
+  }
   const formatMessageTime = useMessageTimeFormatter();
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   // Follows new items only while the reader is already at the end.
@@ -316,7 +319,7 @@ export function LinkedThreadView(props: {
   const togglePrompt = (id: string) => {
     atEnd.current = false;
     setExpanded((current) => {
-      const next = new Set(current);
+      const next = new Set(current ?? []);
       if (!next.delete(id)) next.add(id);
       return next;
     });

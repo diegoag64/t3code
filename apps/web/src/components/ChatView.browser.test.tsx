@@ -131,6 +131,11 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
   };
 });
 
+// Without the app's styles the timeline has no height limit, and end alignment would grow it forever.
+const timelineHeight = document.createElement("style");
+timelineHeight.textContent = "[data-assistant-citation-viewport] > * { max-height: 600px; }";
+document.head.append(timelineHeight);
+
 it("a new draft does not load its reserved thread before the server lists it", async () => {
   using _environment = installFakeEnvironment([]);
   using fetchSpy = vi.spyOn(globalThis, "fetch");

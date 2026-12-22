@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  isSteerMessage,
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
 } from "@t3tools/client-runtime/user-message";
@@ -1207,12 +1208,14 @@ function UserTimelineRow({
           <GuestMessageName name={userMessage.guestName} />
         </div>
       ) : null}
-      {(row.message.inputIntent === "steer" ||
-        row.message.inputIntent === "promoted_queued_to_steer") &&
-      (!row.continuesSteer || row.promptSteer) ? (
+      {row.promptSteer || (isSteerMessage(row.message) && !row.continuesSteer) ? (
         <div className={cn(row.promptSteer && "w-full")}>
           <UserMessageIntentMarker
-            intent={row.message.inputIntent}
+            intent={
+              row.message.inputIntent === "promoted_queued_to_steer"
+                ? "promoted_queued_to_steer"
+                : "steer"
+            }
             unread={row.projectedItem?.item.status === "pending"}
           />
         </div>

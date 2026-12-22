@@ -13,7 +13,7 @@ import {
   createThreadFeedCache,
   type ThreadFeedEntry,
 } from "@t3tools/client-runtime/work-log/thread-feed";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, isDelegatedAppThread, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -176,17 +176,20 @@ export function LinkedThreadScreen(props?: { readonly inspector?: LinkedThreadIn
           resolve: m,
           locale,
         });
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const { rows: feed } = projectPromptTurns(source, source, {
+  const [expanded, setExpanded] = useState<ReadonlySet<string> | null>(null);
+  const { rows: feed, latestPrompt } = projectPromptTurns(source, source, {
     plans: projection?.plans,
     subagents: projection?.subagents,
-    expanded,
+    expanded: expanded ?? new Set(),
     runs: projection?.runs ?? [],
     cache: feedCache.promptRows,
   });
+  if (expanded === null && projection && latestPrompt && isDelegatedAppThread(projection.thread)) {
+    setExpanded(new Set([latestPrompt]));
+  }
   const togglePrompt = (id: string) => {
     setExpanded((current) => {
-      const next = new Set(current);
+      const next = new Set(current ?? []);
       if (!next.delete(id)) next.add(id);
       return next;
     });

@@ -94,7 +94,11 @@ import {
   type ProviderSubagentStatus,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
-import { AuthOrchestrationOperateScope, isProviderNativeSubagentThread } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  isDelegatedAppThread,
+  isProviderNativeSubagentThread,
+} from "@t3tools/contracts";
 import { getQueuedRunEdit, type QueuedRunEdit } from "../../state/queued-run-edit";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -529,6 +533,7 @@ function ThreadTimelineFeed(
       feed={feed}
       runs={structure?.projection.runs}
       promptDetails={structure?.projection}
+      opensLatestPrompt={structure ? isDelegatedAppThread(structure.projection.thread) : false}
     />
   );
 }

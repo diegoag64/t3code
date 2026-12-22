@@ -2195,6 +2195,97 @@ describe("buildThreadFeed", () => {
     });
   });
 
+  it("steers the prompt whose subagents a message was sent during, keeping the steer's answer", () => {
+    const at = (second: number) => DateTime.makeUnsafe(`2026-06-20T00:00:${second}.000Z`);
+    const nextRunId = RunId.make("run-next");
+    const wakeRunId = RunId.make("run-wake");
+    const childThreadId = ThreadId.make("review-thread");
+    const say = (id: string, run: RunId, ordinal: number): OrchestrationV2TurnItem => ({
+      ...assistantMessage(),
+      id: TurnItemId.make(id),
+      messageId: MessageId.make(id),
+      runId: run,
+      ordinal,
+      text: id,
+    });
+    const cards = (sentAt: number, agentEndedAt: number | null, woke = false) => {
+      const feed = buildThreadFeed(
+        [
+          userMessage(),
+          {
+            ...base("review", "2026-06-20T00:00:12.000Z", 2),
+            status: agentEndedAt === null ? ("running" as const) : ("completed" as const),
+            completedAt: agentEndedAt === null ? null : at(agentEndedAt),
+            type: "subagent" as const,
+            subagentId: NodeId.make("review"),
+            origin: "app_owned" as const,
+            driver: ProviderDriverKind.make("antigravity"),
+            providerInstanceId: ProviderInstanceId.make("antigravity"),
+            childThreadId,
+            prompt: "Review",
+            result: null,
+          },
+          say("Review started", runId, 3),
+          {
+            ...userMessage(),
+            id: TurnItemId.make("follow-up"),
+            messageId: MessageId.make("follow-up"),
+            runId: nextRunId,
+            ordinal: 4,
+            text: "Follow-up",
+          },
+          say("Follow-up done", nextRunId, 5),
+          ...(woke
+            ? [
+                {
+                  ...base("wake", "2026-06-20T00:00:45.000Z", 6),
+                  runId: wakeRunId,
+                  type: "notification" as const,
+                  source: { kind: "subagent" as const, childThreadId },
+                  outcome: "completed" as const,
+                  summary: "Review finished",
+                },
+                say("Review findings", wakeRunId, 7),
+              ]
+            : []),
+        ].map((item, index) => projected(item, index)),
+      );
+      const run = (id: RunId, requestedAt: number, completedAt: number) => ({
+        id,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt" },
+        status: "completed" as const,
+        requestedAt: at(requestedAt),
+        completedAt: at(completedAt),
+      });
+      return projectPromptTurns(feed, feed, {
+        expanded: new Set(feed.map((entry) => entry.id)),
+        runs: [run(runId, 10, 20), run(nextRunId, sentAt, 55), run(wakeRunId, 56, 58)],
+      }).rows.flatMap((row) =>
+        row.type === "message"
+          ? [
+              row.promptTurn
+                ? "prompt"
+                : (row.promptSteer ? "steer" : row.message.text) +
+                  (row.finalResponse ? " (final)" : row.activityPart ? " (activity)" : ""),
+            ]
+          : [],
+      );
+    };
+    const answered = ["prompt", "steer", "Follow-up done", "Review started (activity)"];
+    expect(cards(30, null)).toEqual(answered);
+    expect(cards(30, 40, true)).toEqual([...answered, "Review findings (final)"]);
+    expect(cards(30, 40)).toEqual([
+      "prompt",
+      "steer",
+      "Review started (activity)",
+      "Follow-up done (final)",
+    ]);
+    const separate = ["prompt", "Review started (final)", "prompt", "Follow-up done (final)"];
+    expect(cards(50, 40)).toEqual(separate);
+    // Queued behind the running turn, so it asked for its own.
+    expect(cards(15, 40)).toEqual(separate);
+  });
+
   // regression: #40551 a finished status after the children is the parent parking, not new work
   it("keeps waiting on running subagents after the parent's finished status", () => {
     const child = (
