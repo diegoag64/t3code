@@ -1,9 +1,5 @@
-import {
-  MAX_QUICKSLOTS,
-  type ProviderInstanceId,
-  QuickslotColor,
-  type Quickslot,
-} from "@t3tools/contracts";
+import { MAX_QUICKSLOTS, QuickslotColor, type Quickslot } from "@t3tools/contracts/settings";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { msg } from "gt-i18n";
 
 import { formatComposerModelMention } from "./composerModelMentions.ts";

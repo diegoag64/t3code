@@ -8,13 +8,10 @@ import { useLinkedThreadReach } from "./ThreadAgentsScreen.tsx";
 import { useState } from "react";
 import { useThreadRunControls } from "../../state/threadRun.ts";
 import { useElapsedClock } from "../../lib/useSecondClock.ts";
-import {
-  ProviderDriverKind,
-  isOrchestrationV2WorkActive,
-  type EnvironmentId,
-  type ProviderInstanceId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { SubagentProviderMark, useSubagentProvider } from "./SubagentMeta.tsx";
 import {
   finalResponseLabel,

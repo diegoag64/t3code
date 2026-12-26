@@ -10,12 +10,9 @@ import { getReviewSectionIdForCheckpoint } from "../review/reviewModel";
 import { setReviewSelectedSectionIdForThread } from "../review/reviewState";
 import { useState } from "react";
 import { useVisibleElapsedClock } from "./use-visible-second-clock";
-import {
-  ProviderDriverKind,
-  isOrchestrationV2WorkActive,
-  type EnvironmentId,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { SubagentProviderMark, useSubagentProvider } from "./SubagentRow";
 import {
   finalResponseLabel,

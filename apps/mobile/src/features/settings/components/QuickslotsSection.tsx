@@ -4,12 +4,8 @@ import {
   QUICKSLOT_COLOR_HEX,
   QUICKSLOT_COLOR_LABELS,
 } from "@t3tools/client-runtime/quickslots";
-import {
-  type EnvironmentId,
-  MAX_QUICKSLOTS,
-  type Quickslot,
-  QuickslotColor,
-} from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { MAX_QUICKSLOTS, type Quickslot, QuickslotColor } from "@t3tools/contracts/settings";
 import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";

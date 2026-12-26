@@ -1,4 +1,5 @@
-import type { ProviderInstanceId, Quickslot } from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { Quickslot } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "@effect/vitest";
 
 import { collectComposerModelMentions } from "./composerModelMentions.ts";

@@ -3,7 +3,7 @@ import {
   QUICKSLOT_COLOR_LABELS,
   type QuickslotModel,
 } from "@t3tools/client-runtime/quickslots";
-import { MAX_QUICKSLOTS, type Quickslot, QuickslotColor } from "@t3tools/contracts";
+import { MAX_QUICKSLOTS, type Quickslot, QuickslotColor } from "@t3tools/contracts/settings";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
@@ -43,7 +43,7 @@ export function QuickslotsRow() {
     EMPTY_SERVER_PROVIDERS;
   const entries = providerInstanceEntriesFor(providers, settings, target?.projectId ?? null);
   const modelOptions = getCustomModelOptionsByInstance(settings, providers);
-  const disabledReason = useScopedModelDisabledReason(settings, entries);
+  const disabledReason = useScopedModelDisabledReason("defaultModelSelection", settings, entries);
 
   const slots = settings.quickslots;
   const save = (quickslots: ReadonlyArray<Quickslot>) => updateSettings({ quickslots });

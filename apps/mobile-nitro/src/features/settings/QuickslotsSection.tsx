@@ -1,11 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { addQuickslot, QUICKSLOT_COLOR_LABELS } from "@t3tools/client-runtime/quickslots";
-import {
-  type EnvironmentId,
-  MAX_QUICKSLOTS,
-  type Quickslot,
-  QuickslotColor,
-} from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { MAX_QUICKSLOTS, type Quickslot, QuickslotColor } from "@t3tools/contracts/settings";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 

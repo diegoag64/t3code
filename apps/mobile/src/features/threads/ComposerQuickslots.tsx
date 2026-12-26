@@ -1,5 +1,5 @@
 import { QUICKSLOT_COLOR_HEX } from "@t3tools/client-runtime/quickslots";
-import type { Quickslot, QuickslotColor } from "@t3tools/contracts";
+import type { Quickslot, QuickslotColor } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
 

@@ -3,7 +3,7 @@ import {
   createPromptTitleBackfill,
   promptBackfillLabels,
 } from "@t3tools/client-runtime/state/prompt-title-backfill";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 import { serverEnvironment } from "../../state/server";

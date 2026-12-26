@@ -1,11 +1,9 @@
+import { CommandId, type MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import {
-  CommandId,
-  type MessageId,
-  type OrchestrationV2TurnItem,
   type PromptTitleBackfillInput,
   type PromptTitleBackfillStatus,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadTitle";
 import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

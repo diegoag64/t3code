@@ -1,6 +1,6 @@
 import { QUICKSLOT_COLOR_HEX } from "@t3tools/client-runtime/quickslots";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
-import type { Quickslot, QuickslotColor } from "@t3tools/contracts";
+import type { Quickslot, QuickslotColor } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 
 import type { ProviderInstanceEntry } from "~/providerInstances";

@@ -12,12 +12,9 @@ import {
   promptTurnLabels,
   type PromptTurn,
 } from "@t3tools/client-runtime/work-log/prompt-turns";
-import {
-  ProviderDriverKind,
-  isOrchestrationV2WorkActive,
-  type EnvironmentId,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react";
 import {
   ArrowUpToLineIcon,
@@ -40,7 +37,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { useProviderPresentation } from "./ProviderStartingIcon";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { useLinkedThreadOpener } from "../../state/linkedThreadView";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";

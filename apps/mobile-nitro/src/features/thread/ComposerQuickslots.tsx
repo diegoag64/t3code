@@ -1,5 +1,5 @@
 import { QUICKSLOT_COLOR_HEX } from "@t3tools/client-runtime/quickslots";
-import type { Quickslot, QuickslotColor } from "@t3tools/contracts";
+import type { Quickslot, QuickslotColor } from "@t3tools/contracts/settings";
 import { View } from "nitro-ui-renderer";
 
 import { Pressable } from "../../ui/Pressable.tsx";

@@ -1,4 +1,7 @@
-import type { PromptTitleBackfillInput, PromptTitleBackfillStatus } from "@t3tools/contracts";
+import type {
+  PromptTitleBackfillInput,
+  PromptTitleBackfillStatus,
+} from "@t3tools/contracts/threadTitle";
 import { msg, type M } from "gt-i18n";
 import type { AtomCommandResult } from "./runtime.ts";
 
