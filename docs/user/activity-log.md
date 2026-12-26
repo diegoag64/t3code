@@ -2,6 +2,14 @@
 
 The activity log shows what an agent is doing during a turn—shell commands, file edits, searches, and tool calls—as expandable summaries in the conversation.
 
+Sending a prompt scrolls to it, opens it, and collapses earlier prompts. Steers stay with the prompt they refine. You can reopen several prompts at once to compare the original messages, steers, and formatted replies.
+
+T3 Code uses your project’s text generation model to create a short title for each prompt. While the title is being generated or if the model is unavailable, a short excerpt serves as the title. Opening past conversations doesn’t generate new titles.
+
+To add missing titles to older prompts, open **Settings → Threads → Text generation → Generate missing prompt titles** on a supported server. Select **Preview** to see how many prompts would be sent to the configured text generation model. The scan skips settled, snoozed, and archived threads. Select **Generate titles** to start. You can close Settings while the server works. Pausing lets the current request finish. Cancelling leaves completed titles in place. After a server restart, preview again to pick up the remaining prompts.
+
+The summary shows the turn’s status and, when available, its duration, models, command count, and subagent count. A **+** after a count means some activity is still unloaded.
+
 ## Inspect tool calls
 
 - Expand a summary group on web and desktop to inspect commands, tool inputs, status, and exit codes.

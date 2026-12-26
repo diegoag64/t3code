@@ -1,3 +1,4 @@
+import { isSteerMessage } from "@t3tools/client-runtime/user-message";
 import {
   assistantCitationsToPlainText,
   collectAssistantCitations,
@@ -26,19 +27,22 @@ export interface TimelineMinimapItem {
 
 export function deriveTimelineMinimapItems(
   rows: ReadonlyArray<MessagesTimelineRow>,
+  unfolded: ReadonlyArray<MessagesTimelineRow> = rows,
 ): TimelineMinimapItem[] {
+  let sourceIndex = 0;
   const items: TimelineMinimapItem[] = [];
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index];
-    if (row?.kind !== "message" || row.message.role !== "user") {
+    if (row?.kind !== "message" || row.message.role !== "user" || isSteerMessage(row.message)) {
       continue;
     }
 
+    while (sourceIndex < unfolded.length && unfolded[sourceIndex]?.id !== row.id) sourceIndex++;
     items.push({
       id: row.id,
       rowIndex: index,
       userText: isAttachmentOnlyBootstrapPrompt(row.message.text) ? "" : row.message.text,
-      assistantText: resolveFinalAssistantTextForTurn(rows, index),
+      assistantText: resolveFinalAssistantTextForTurn(unfolded, sourceIndex),
     });
   }
   return items;
@@ -54,7 +58,7 @@ function resolveFinalAssistantTextForTurn(
     if (row?.kind !== "message") {
       continue;
     }
-    if (row.message.role === "user") {
+    if (row.message.role === "user" && !isSteerMessage(row.message)) {
       break;
     }
     if (row.message.role === "assistant" && /\S/.test(row.message.text)) {

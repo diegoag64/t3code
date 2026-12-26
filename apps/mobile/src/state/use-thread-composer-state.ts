@@ -470,13 +470,20 @@ export function useThreadComposerState(input: {
   // A stop or a restart holds the queue, completion wakes included, until it
   // is resumed; the queue sheet lists only the user's own messages.
   const queueHeld = queueWorkflow?.isHeld === true;
+  const failedRunResume =
+    selectedEnvironmentRuntime?.serverConfig?.environment.capabilities.failedRunResume;
   const lastErrorClass = selectedThreadRuntime?.lastErrorClass;
+  const status = selectedThreadRuntime?.status;
   const selectResumableRunId = useMemo(
     () => (structure: ThreadStructure | null) =>
       structure === null
         ? null
-        : deriveResumableRunId(structure, lastErrorClass === undefined ? null : { lastErrorClass }),
-    [lastErrorClass],
+        : deriveResumableRunId(
+            structure,
+            status === undefined ? null : { lastErrorClass, status },
+            failedRunResume,
+          ),
+    [lastErrorClass, status, failedRunResume],
   );
   const resumableRunId = useThreadStructureValue(selectedThreadDetailRef, selectResumableRunId);
   const canResume = selectedThreadProjection

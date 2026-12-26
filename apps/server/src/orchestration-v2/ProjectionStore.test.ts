@@ -4865,6 +4865,12 @@ it.effect("a fork reads older local history without indexing its parent", () =>
     assert.isAbove(older.items.length, 0);
     assert.isTrue(older.items.every((row) => row.visibility === "local"));
     assert.notInclude(spans, "ProjectionStore.readTimelineIndex");
+    // The window leaves these runs out, so the page is what tells a client how they ended.
+    assert.deepEqual(
+      (older.runs ?? []).map((run) => [run.id, run.status]),
+      [...new Set(older.items.map((row) => row.item.runId))].map((id) => [id!, "completed"]),
+    );
+    assert.isFalse(recent.projection.runs.some((run) => run.id === older.runs?.[0]?.id));
 
     // Expanding the first turn's folded group reads only the fork's own rows too.
     let cursor: string | null = recent.historyCursor!;
@@ -6054,6 +6060,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         { toolName: "mcp__t3_code__delegate_task" },
         { toolName: "mcp__docs__search", output: { next: "Delegate-Task" } },
         { toolName: "view_image", viewedImagePath: "/repo/screenshot.png" },
+        {
+          toolName: "device_screenshot",
+          output: { content: [{ type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }] },
+        },
         { toolName: "mcp__docs__chart", output: { [MCP_APP_OUTPUT_KEY]: { uri: "ui://chart" } } },
         { toolName: "mcp__t3-code__send_to_user" },
         // OpenCode Code Mode reports a nested send_to_user call as one `execute` item.
@@ -15165,7 +15175,23 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             )
             VALUES (
               ${runId}, ${threadId}, ${runOrdinal}, 'codex', 'completed', ${nowIso}, ${nowIso},
-              ${JSON.stringify({ id: runId, startedAt: nowIso, completedAt: nowIso })}
+              ${JSON.stringify({
+                id: runId,
+                threadId,
+                ordinal: runOrdinal,
+                providerInstanceId,
+                modelSelection,
+                providerThreadId: null,
+                userMessageId: `message:bounded-multi-run:${runOrdinal}`,
+                rootNodeId: null,
+                activeAttemptId: null,
+                status: "completed",
+                requestedAt: nowIso,
+                startedAt: nowIso,
+                completedAt: nowIso,
+                checkpointId: null,
+                contextHandoffId: null,
+              })}
             )
           `;
           yield* sql`

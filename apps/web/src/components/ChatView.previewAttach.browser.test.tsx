@@ -145,7 +145,7 @@ async function openThreadWithBrowser(threadIds: ReadonlyArray<string>) {
   const threads = threadIds.map((id) => threadWithHistory(id, 1));
   stack.use(installFakeEnvironment(threads, { acceptCommands: true }));
   stack.use(await openApp(`/${ENVIRONMENT_ID}/${threads[0]!.id}`));
-  await expect.element(page.getByText(`Answer 0 for ${threadIds[0]}.`)).toBeVisible();
+  await expect.element(page.getByText(`${threadIds[0]}: question 0`)).toBeVisible();
   useRightPanelStore
     .getState()
     .openBrowser(scopeThreadRef(ENVIRONMENT_ID, threads[0]!.id), "tab-1");

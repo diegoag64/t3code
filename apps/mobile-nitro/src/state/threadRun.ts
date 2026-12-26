@@ -73,6 +73,7 @@ import {
 } from "./composerDrafts.ts";
 import { environmentCatalog } from "./environments.ts";
 import { appAtomRegistry } from "./registry.ts";
+import { serverEnvironment } from "./server.ts";
 import {
   moveReviewComments,
   readPendingReviewComments,
@@ -97,6 +98,7 @@ export interface ThreadRunControls {
   readonly interruptibleRunId: RunId | null;
   readonly canSteer: boolean;
   readonly canResume: boolean;
+  readonly resumableRunId: RunId | null;
   readonly queuedCount: number;
 }
 
@@ -105,12 +107,15 @@ const IDLE: ThreadRunControls = {
   interruptibleRunId: null,
   canSteer: false,
   canResume: false,
+  resumableRunId: null,
   queuedCount: 0,
 };
 
 export function useThreadRunControls(ref: ThreadRef): ThreadRunControls {
   const workflow = useAtomValue(environmentThreadDetails.queueWorkflowAtom(ref));
   const queuedCount = useAtomValue(environmentThreadDetails.queuedCountAtom(ref));
+  const config = useAtomValue(serverEnvironment.configValueAtom(ref.environmentId));
+  const failedRunResume = config?.environment.capabilities.failedRunResume;
   const canPromoteToSteer = workflow?.canPromoteToSteer === true;
   const queueHeld = workflow?.isHeld === true;
   // Read as one held value, so a tool call's start and finish does not render the screen.
@@ -120,20 +125,18 @@ export function useThreadRunControls(ref: ThreadRef): ThreadRunControls {
       const runtime = deriveThreadStructureRuntime(projection);
       const busy = threadRuntimeIsActive(runtime);
       const activeRunId = busy ? (runtime?.activeRunId ?? null) : null;
+      const resumableRunId = deriveResumableRunId(projection, runtime, failedRunResume);
       return {
+        resumableRunId,
         busy,
         interruptibleRunId: threadRuntimeHasInterruptibleRun(runtime)
           ? (runtime?.activeRunId ?? null)
           : null,
         canSteer: canSteerRun(projection, { canPromoteToSteer }, activeRunId),
-        canResume: canResumeThread(
-          projection,
-          deriveResumableRunId(projection, runtime),
-          queueHeld,
-        ),
+        canResume: canResumeThread(projection, resumableRunId, queueHeld),
       };
     },
-    [canPromoteToSteer, queueHeld],
+    [canPromoteToSteer, queueHeld, failedRunResume],
   );
   const controls = useAtomValue(environmentThreadDetails.structureValueAtom(ref, select));
   return { ...(controls ?? IDLE), queuedCount };
@@ -200,7 +203,12 @@ export async function resumeThreadRun(ref: ThreadRef, modelSelection: ModelSelec
       runtimeMode: projection.thread.runtimeMode,
       interactionMode: projection.thread.interactionMode,
     },
-    resumableRunId: deriveResumableRunId(projection, runtime),
+    resumableRunId: deriveResumableRunId(
+      projection,
+      runtime,
+      appAtomRegistry.get(serverEnvironment.configValueAtom(ref.environmentId))?.environment
+        .capabilities.failedRunResume,
+    ),
     queueHeld: workflow?.isHeld === true,
     runtimeMode: projection.thread.runtimeMode,
     interactionMode: projection.thread.interactionMode,

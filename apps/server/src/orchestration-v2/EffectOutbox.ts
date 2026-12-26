@@ -140,7 +140,13 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread-title.generate"),
     kind: Schema.Union([
-      Schema.Struct({ type: Schema.Literal("initial"), messageId: MessageId }),
+      // A stock server can replay this after a restart. It ignores promptOnly and
+      // drops the request because its ID doesn't match a pending thread rename.
+      Schema.Struct({
+        type: Schema.Literal("initial"),
+        messageId: MessageId,
+        promptOnly: Schema.optionalKey(Schema.Literal(true)),
+      }),
       Schema.Struct({ type: Schema.Literal("regenerate") }),
     ]),
   }),
@@ -150,6 +156,10 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   }),
 ]);
 export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;
+export type ThreadTitleGenerationKind = Extract<
+  OrchestrationEffectRequestV2,
+  { type: "thread-title.generate" }
+>["kind"];
 
 export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "provider-runtime.continue",

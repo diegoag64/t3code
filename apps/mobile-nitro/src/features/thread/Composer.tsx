@@ -44,6 +44,7 @@ import type {
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2PromptSuggestion } from "@t3tools/contracts/orchestrationV2";
+import type { Quickslot } from "@t3tools/contracts/settings";
 import {
   collectAssistantCitations,
   serializeAssistantCitation,
@@ -201,6 +202,8 @@ import {
   startSideChat,
   useComposerLocalCommands,
 } from "./composerLocalCommands.ts";
+import { insertQuickslotMention } from "@t3tools/client-runtime/quickslots";
+import { ComposerQuickslots } from "./ComposerQuickslots.tsx";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { useDictation } from "./dictation.ts";
@@ -1697,6 +1700,13 @@ export const Composer = memo(function Composer(props: {
     editor.current?.focus();
     return true;
   };
+  const insertQuickslot = (slot: Quickslot) => {
+    const current = draftRef.current;
+    const range = selection.current ?? { start: current.length, end: current.length };
+    const { text, cursor } = insertQuickslotMention(current, range, slot);
+    replaceDraft(text, cursor);
+    editor.current?.focus();
+  };
   const latestInsertCitation = useRef(insertCitation);
   useLayoutEffect(() => {
     latestInsertCitation.current = insertCitation;
@@ -2191,6 +2201,13 @@ export const Composer = memo(function Composer(props: {
           {expanded ? (
             <View layout={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
               {attachButton}
+              <ComposerQuickslots
+                slots={picks.config?.settings.quickslots ?? []}
+                options={picks.options}
+                height={BUTTON}
+                enabled={editable}
+                onInsert={insertQuickslot}
+              />
               {trailingControls}
             </View>
           ) : null}

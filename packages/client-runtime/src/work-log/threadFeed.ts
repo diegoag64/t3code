@@ -1,3 +1,4 @@
+import { steerFoldRunId, type PromptRow } from "./promptTurns.ts";
 import type { ThreadPendingApproval, ThreadPendingUserInput } from "../state/threadRequests.ts";
 import { getProjectionArrayReplacementIndex } from "../state/orchestrationV2Projection.ts";
 import type { CutOffRun, ThreadHistoryRow } from "../state/threadHistoryMerge.ts";
@@ -15,7 +16,7 @@ import { formatSubagentDisplayTitle, subagentGroupSummary } from "../state/subag
 import {
   isLiveSubagentTurnItem,
   countLiveSubagentTurnItems,
-  createSubagentWakeMatcher,
+  createBackgroundWakeMatcher,
   waitingOnSubagentsLabel,
 } from "../state/subagentRuntime.ts";
 import { extractToolActivityPresentation } from "./toolPresentation.ts";
@@ -107,7 +108,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { mSource, msg, plural, part, type M, type Msg } from "gt-i18n";
 import { runStopReasonLabel } from "../contractLabels.ts";
-import { IDLE_COMPACTION_TITLES, IDLE_COMPACTING_LABELS } from "../userMessage.ts";
+import { isSteerMessage, IDLE_COMPACTION_TITLES, IDLE_COMPACTING_LABELS } from "../userMessage.ts";
 
 export type PendingApproval = ThreadPendingApproval;
 export type PendingUserInput = ThreadPendingUserInput;
@@ -244,12 +245,15 @@ type RawThreadFeedEntry = (
     }
 ) & { readonly historyEndOrdinal?: number | undefined };
 
-export type ThreadFeedEntry = ThreadFeedEntryContent & {
-  readonly continuesWorkLog?: boolean;
-  readonly historyEndOrdinal?: number | undefined;
-};
+export type ThreadFeedEntry = ThreadFeedEntryContent &
+  PromptRow & {
+    readonly continuesWorkLog?: boolean;
+    readonly historyEndOrdinal?: number | undefined;
+  };
 
 export function feedEntryHistoryEndOrdinal(entry: ThreadFeedEntry): number | undefined {
+  if (entry.promptSteer) return undefined;
+  if (entry.promptTurn?.expanded === false) return entry.promptTurn.endOrdinal;
   if (entry.type === "message") return entry.message.projectedItem?.item.ordinal;
   if (entry.type === "activity-group") {
     return entry.activities.at(-1)?.projectedItem.item.ordinal;
@@ -312,7 +316,7 @@ type ThreadFeedEntryContent =
   | {
       readonly type: "run-fold";
       readonly deferredWorkItemIds?: ReadonlyArray<string>;
-      /** Only live turns with agents can toggle their work. */
+      readonly liveWorkKey?: RunId;
       readonly workingSince?: string;
       readonly agents?: { readonly active: number; readonly total: number };
       readonly agentsOnly?: boolean;
@@ -1527,10 +1531,6 @@ export function messageFoldRunId(
   return null;
 }
 
-function steerFoldRunId(runId: RunId, steerEntryId: string): RunId {
-  return RunId.make(`${runId}:steer:${steerEntryId}`);
-}
-
 function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): RunId | null {
   if (entry.type === "message") {
     return entry.message.role === "assistant" ? (entry.message.runId ?? runlessKey) : null;
@@ -1634,7 +1634,7 @@ function groupFeedEntriesByRun(
   let pendingUserBoundary: string | null = null;
   const wakeTargetByRunId = new Map<RunId, RunId>();
   const wakeEntryIds = new Set<string>();
-  const wakes = createSubagentWakeMatcher();
+  const wakes = createBackgroundWakeMatcher();
   let previousKey: RunId | null = null;
   for (const [index, entry] of feed.entries()) {
     if (entry.type === "message" && entry.message.role === "user") {
@@ -2193,13 +2193,6 @@ function splitTrailingActivityGroup(entry: ThreadFeedActivityGroup) {
   return split;
 }
 
-function isSteerMessage(message: ThreadFeedMessage): boolean {
-  return (
-    message.role === "user" &&
-    (message.inputIntent === "steer" || message.inputIntent === "promoted_queued_to_steer")
-  );
-}
-
 function isPendingSteer(message: ThreadFeedMessage): boolean {
   return message.projectedItem?.item.status === "pending" && isSteerMessage(message);
 }
@@ -2605,13 +2598,34 @@ export function deriveThreadFeedPresentation(
       : undefined;
   const liveRunId =
     activeRunId ?? (runlessPrompt ? RunId.make(`runless:${runlessPrompt.id}`) : null);
+  const hasCommands =
+    liveRunId !== null &&
+    isWorking &&
+    sourceFeed.some(
+      (entry) =>
+        entry.type === "activity-group" &&
+        entry.runId === activeRunId &&
+        entry.activities.some(
+          (a) =>
+            a.projectedItem.item.type === "command_execution" &&
+            !workEntryHiddenByToolCallVisibility(a.workEntry, toolCallVisibility),
+        ),
+    );
+  // A live command list starts open. Its toggle must not expand the settled turn.
+  const collapseKey = hasCommands ? RunId.make("live-work:" + liveRunId) : undefined;
   let liveFold =
     !zen &&
     isWorking &&
     activeWorkStartedAt !== null &&
     liveRunId !== null &&
     !compactionCommandRunIds.has(liveRunId)
-      ? liveRunFoldRow(liveRunId, activeWorkStartedAt, resolve)
+      ? liveRunFoldRow(
+          liveRunId,
+          activeWorkStartedAt,
+          resolve,
+          collapseKey,
+          collapseKey !== undefined && !expandedRunIds.has(collapseKey),
+        )
       : null;
   const agentsByRun = new Map<RunId, ReturnType<typeof mobileAgentRows>>();
   const agentRunByEntry = new Map<string, RunId>();
@@ -2651,6 +2665,7 @@ export function deriveThreadFeedPresentation(
     liveFold = {
       ...liveFold,
       expanded: expandedRunIds.has(liveFold.runId),
+      liveWorkKey: liveFold.runId,
       agents: liveAgents.counts,
     };
   }
@@ -2747,7 +2762,7 @@ export function deriveThreadFeedPresentation(
       continue;
     }
     if (
-      liveFold?.agents &&
+      liveFold?.liveWorkKey &&
       !liveFold.expanded &&
       !fold &&
       entry.type === "activity-group" &&
@@ -2969,11 +2984,19 @@ function runningSubagentsAtRunTail(feed: ReadonlyArray<ThreadFeedEntry>, runId: 
 
 let cachedLiveRunFoldRow: Extract<ThreadFeedEntry, { readonly type: "run-fold" }> | null = null;
 
-function liveRunFoldRow(runId: RunId, startedAt: string, resolve: M) {
+function liveRunFoldRow(
+  runId: RunId,
+  startedAt: string,
+  resolve: M,
+  liveWorkKey: RunId | undefined,
+  expanded: boolean,
+) {
   const label = resolve(msg("Working"));
   if (
     cachedLiveRunFoldRow?.runId !== runId ||
     cachedLiveRunFoldRow.workingSince !== startedAt ||
+    cachedLiveRunFoldRow.liveWorkKey !== liveWorkKey ||
+    cachedLiveRunFoldRow.expanded !== expanded ||
     cachedLiveRunFoldRow.label !== label
   ) {
     cachedLiveRunFoldRow = {
@@ -2982,7 +3005,8 @@ function liveRunFoldRow(runId: RunId, startedAt: string, resolve: M) {
       createdAt: startedAt,
       runId,
       label,
-      expanded: false,
+      expanded,
+      ...(liveWorkKey ? { liveWorkKey } : {}),
       workingSince: startedAt,
     };
   }
@@ -3410,12 +3434,13 @@ interface ThreadFeedBuild {
  * Sharing it between threads would make their results evict each other.
  */
 export interface ThreadFeedCache {
+  readonly promptRows: WeakMap<ThreadFeedEntry, ThreadFeedEntry>;
   feedBuild: ThreadFeedBuild | null;
   presentation: ThreadFeedPresentationBuild | null;
 }
 
 export function createThreadFeedCache(): ThreadFeedCache {
-  return { feedBuild: null, presentation: null };
+  return { feedBuild: null, presentation: null, promptRows: new WeakMap() };
 }
 
 function setsEqual<T>(left: ReadonlySet<T>, right: ReadonlySet<T>): boolean {

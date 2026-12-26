@@ -26,23 +26,29 @@ import * as Schema from "effect/Schema";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import { makePromptTitleBackfill, needsPromptTitle } from "./PromptTitleBackfill.ts";
+import type { ThreadTitleGenerationKind } from "./EffectOutbox.ts";
 import type { OrchestratorV2Error } from "./Orchestrator.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { forkInheritedRunOrdinals, ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
-import { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import {
+  formatThreadTitleContext,
+  promptTitleReply,
+} from "@t3tools/provider-core/server/threadTitleContext";
 import { timeoutResponse } from "@t3tools/provider-core/server/textGenerationOperations";
 
 export class ThreadTitleRegenerationService extends Context.Service<
   ThreadTitleRegenerationService,
   {
+    readonly backfill: Effect.Success<ReturnType<typeof makePromptTitleBackfill>>;
     readonly execute: (input: {
       readonly threadId: ThreadId;
       readonly requestId: CommandId;
-      readonly kind:
-        | { readonly type: "initial"; readonly messageId: MessageId }
-        | { readonly type: "regenerate" };
+      readonly kind: ThreadTitleGenerationKind;
     }) => Effect.Effect<
       void,
       | OrchestratorV2Error
@@ -79,6 +85,7 @@ function failureMessage(cause: Cause.Cause<unknown>): string {
 }
 
 const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -88,7 +95,7 @@ const make = Effect.gen(function* () {
   const complete = (input: {
     readonly threadId: ThreadId;
     readonly requestId: CommandId;
-    readonly kind: { readonly type: "initial" | "regenerate" };
+    readonly kind: ThreadTitleGenerationKind;
     readonly outcome: Outcome;
   }) =>
     threads
@@ -98,6 +105,9 @@ const make = Effect.gen(function* () {
         threadId: input.threadId,
         requestId: input.requestId,
         ...(input.outcome.status === "renamed" ? { title: input.outcome.title } : {}),
+        ...(input.kind.type !== "regenerate" && input.outcome.status === "renamed"
+          ? { prompt: { messageId: input.kind.messageId, only: input.kind.promptOnly === true } }
+          : {}),
         ...(input.kind.type === "regenerate"
           ? {
               outcome: {
@@ -153,18 +163,32 @@ const make = Effect.gen(function* () {
       : { title, history: context.message };
   });
 
-  const execute: ThreadTitleRegenerationService["Service"]["execute"] = Effect.fn(
-    "ThreadTitleRegenerationService.execute",
-  )(function* (input) {
+  const generate = Effect.fn("ThreadTitleRegenerationService.execute")(function* (
+    input: Parameters<ThreadTitleRegenerationService["Service"]["execute"]>[0],
+  ) {
+    let promptOrdinal: number | undefined;
+    const promptOnly = input.kind.type === "initial" && input.kind.promptOnly;
+    if (input.kind.type === "initial" && input.kind.promptOnly) {
+      // Jobs can survive a restart, or a manual backfill can finish before the worker claims one.
+      const { turnItems } = yield* threads.getThreadRecords(input.threadId, ["turnItems"], {
+        firstUserMessageItemForMessageId: input.kind.messageId,
+      });
+      const prompt = turnItems[0];
+      if (prompt?.type !== "user_message" || !needsPromptTitle(prompt)) return false;
+      if (!prompt.freshContext) promptOrdinal = prompt.ordinal;
+    }
     const outcome: Outcome | { readonly status: "stale" } = yield* Effect.gen(function* () {
       const projection = yield* threads.getThreadRecords(
         input.threadId,
         ["messages"],
-        input.kind.type === "initial"
+        input.kind.type !== "regenerate"
           ? { messageIds: [input.kind.messageId] }
           : { messageRoles: ["user", "assistant"] },
       );
-      if (projection.thread.titleRegeneration?.requestId !== input.requestId) {
+      if (
+        projection.thread.deletedAt !== null ||
+        (!promptOnly && projection.thread.titleRegeneration?.requestId !== input.requestId)
+      ) {
         return { status: "stale" as const };
       }
 
@@ -177,7 +201,7 @@ const make = Effect.gen(function* () {
         readonly message: string;
         readonly attachments: ReadonlyArray<ChatAttachment>;
       };
-      if (input.kind.type === "initial") {
+      if (input.kind.type !== "regenerate") {
         const messageId = input.kind.messageId;
         const message = projection.messages.find(
           (candidate) => candidate.id === messageId && !candidate.streaming,
@@ -187,7 +211,7 @@ const make = Effect.gen(function* () {
             ? { message: "", attachments: [] }
             : {
                 message: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
-                attachments: message.attachments,
+                attachments: promptOnly ? [] : message.attachments,
               };
       } else {
         context = formatThreadTitleContext(
@@ -195,14 +219,16 @@ const make = Effect.gen(function* () {
         );
       }
       // A deleted source should not cost the fork its title.
-      const inherited = yield* forkSource(projection.thread).pipe(
-        Effect.catchTags({
-          OrchestratorProjectionError: (error) =>
-            isProjectionStoreThreadNotFoundError(error.cause)
-              ? Effect.undefined
-              : Effect.fail(error),
-        }),
-      );
+      const inherited = promptOnly
+        ? undefined
+        : yield* forkSource(projection.thread).pipe(
+            Effect.catchTags({
+              OrchestratorProjectionError: (error) =>
+                isProjectionStoreThreadNotFoundError(error.cause)
+                  ? Effect.undefined
+                  : Effect.fail(error),
+            }),
+          );
       if (
         context.message.length === 0 &&
         context.attachments.length === 0 &&
@@ -222,7 +248,27 @@ const make = Effect.gen(function* () {
       const worktreeExists =
         worktreePath !== null &&
         (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)));
+      // Bound the lookup by this prompt, including during backfill when newer replies exist.
+      let previousReply: string | undefined;
+      if (promptOrdinal !== undefined && context.message.length <= 320) {
+        const [previous] = yield* sql<{ reply: string | null }>`
+          SELECT CASE WHEN type = 'assistant_message'
+            AND json_extract(payload_json, '$.streaming') = 0
+            AND json_extract(payload_json, '$.phase') IS NOT 'commentary'
+            AND json_extract(payload_json, '$.delivery') IS NOT 'async'
+            THEN json_extract(payload_json, '$.text') END AS reply
+          FROM orchestration_v2_projection_turn_items
+          WHERE thread_id = ${input.threadId} AND ordinal < ${promptOrdinal}
+            AND type IN ('user_message','assistant_message')
+          ORDER BY ordinal DESC, turn_item_id DESC LIMIT 1
+        `.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.orElseSucceed(() => []),
+        );
+        if (previous?.reply) previousReply = promptTitleReply(previous.reply);
+      }
       const result = yield* textGeneration.generateThreadTitle({
+        ...(previousReply ? { previousReply } : {}),
         cwd: worktreeExists ? worktreePath : project.value.workspaceRoot,
         message: context.message,
         projectTitle: project.value.title,
@@ -252,7 +298,7 @@ const make = Effect.gen(function* () {
       }),
       timeoutResponse({
         operation: "generateThreadTitle",
-        responseTimeout: input.kind.type === "initial" ? INITIAL_TITLE_TIMEOUT : undefined,
+        responseTimeout: input.kind.type !== "regenerate" ? INITIAL_TITLE_TIMEOUT : undefined,
       }),
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
@@ -265,13 +311,54 @@ const make = Effect.gen(function* () {
       ),
     );
 
-    if (outcome.status === "stale") {
-      return;
+    if (outcome.status === "stale" || (promptOnly && outcome.status !== "renamed")) {
+      return false;
     }
     yield* complete({ ...input, outcome });
+    return outcome.status === "renamed";
   });
 
-  return ThreadTitleRegenerationService.of({ execute });
+  // Repair at most one missed title per successful send. Read a bounded slice of this
+  // conversation; scanning older threads remains an explicit backfill action.
+  const repairRecentTitle = Effect.fn("ThreadTitleRegenerationService.repairRecentTitle")(
+    function* (threadId: ThreadId, requestId: CommandId, messageId: MessageId) {
+      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { latestRunLimit: 6 });
+      const current = runs.find((run) => run.userMessageId === messageId);
+      if (!current) return;
+      const previous = runs.filter(
+        (run) => run.ordinal < current.ordinal && run.status === "completed",
+      );
+      if (!previous.length) return;
+      const { turnItems } = yield* threads.getThreadRecords(threadId, ["turnItems"], {
+        turnItemTypes: ["user_message"],
+        turnItemRunIds: previous.map((run) => run.id),
+      });
+      const missed = turnItems.findLast(needsPromptTitle);
+      if (missed?.type !== "user_message") return;
+      yield* generate({
+        threadId,
+        requestId: CommandId.make(`${requestId}:repair:${missed.messageId}`),
+        kind: { type: "initial", promptOnly: true, messageId: missed.messageId },
+      });
+    },
+  );
+
+  const backfill = yield* makePromptTitleBackfill(threads, (input) =>
+    generate(input).pipe(Effect.orElseSucceed(() => false)),
+  );
+  return ThreadTitleRegenerationService.of({
+    execute: Effect.fnUntraced(function* (input) {
+      const titled = yield* generate(input);
+      if (titled && input.kind.type === "initial" && input.kind.promptOnly) {
+        yield* repairRecentTitle(input.threadId, input.requestId, input.kind.messageId).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not recover a recent prompt title", { cause }),
+          ),
+        );
+      }
+    }),
+    backfill,
+  });
 });
 
 export const layer = Layer.effect(ThreadTitleRegenerationService, make);

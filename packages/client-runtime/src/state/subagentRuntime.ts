@@ -120,10 +120,23 @@ export function countLiveSubagentTurnItems(items: Iterable<OrchestrationV2TurnIt
   return count;
 }
 
-/** A child can finish after another prompt. Only join a wake to a known launching turn. */
-export function createSubagentWakeMatcher() {
+/** A wake from a command, monitor or task whose starting run the server recorded. */
+export function startedByRun(
+  item: Extract<OrchestrationV2TurnItem, { type: "notification" }>,
+): item is typeof item & { readonly sourceRunId: RunId } {
+  const { kind } = item.source;
+  return (
+    item.sourceRunId !== undefined &&
+    (kind === "command" || kind === "monitor" || kind === "background_task")
+  );
+}
+
+/** Work can finish after another prompt. Only join a wake to a known launching turn. */
+export function createBackgroundWakeMatcher() {
   const tasks = new Map<NodeId, RunId>();
   const threads = new Map<ThreadId, RunId>();
+  /** Work a wake turn started belongs to the turn that wake joined. */
+  const joined = new Map<RunId, RunId>();
   return {
     record(item: OrchestrationV2TurnItem, runId: RunId) {
       if (item.type !== "subagent") return;
@@ -131,14 +144,14 @@ export function createSubagentWakeMatcher() {
       if (item.childThreadId != null) threads.set(item.childThreadId, runId);
     },
     matches(item: OrchestrationV2TurnItem | undefined, runId: RunId) {
-      if (
-        item?.type !== "notification" ||
-        item.outcome === "updated" ||
-        item.outcome === "unknown"
-      ) {
-        return false;
-      }
+      if (item?.type !== "notification") return false;
       const { source } = item;
+      if (startedByRun(item)) {
+        if ((joined.get(item.sourceRunId) ?? item.sourceRunId) !== runId) return false;
+        if (item.runId !== null) joined.set(item.runId, runId);
+        return true;
+      }
+      if (item.outcome === "updated" || item.outcome === "unknown") return false;
       if (source.kind === "delegated_task") {
         return source.taskIds.length > 0 && source.taskIds.every((id) => tasks.get(id) === runId);
       }

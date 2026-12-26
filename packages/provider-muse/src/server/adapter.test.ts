@@ -701,9 +701,26 @@ describe("MuseAdapter", () => {
           },
         },
       });
+      const launch = yield* startTurn(thread, fake);
+      const workflow = (revision: number, status: string) => ({
+        turnId: launch.nativeId,
+        item: {
+          itemId: "wf-1",
+          kind: "workflow",
+          turnId: launch.nativeId,
+          objective: "Build",
+          revision,
+          status,
+        },
+      });
+      yield* fake.emit("item/started", workflow(1, "inProgress"));
+      yield* fake.emit("turn/completed", { turnId: launch.nativeId, terminal: "completed" });
+      yield* launch.turn.awaitTerminal();
+      yield* fake.emit("item/completed", workflow(2, "completed"));
       yield* fake.emit("turn/started", { turnId: "report-1" });
       yield* Deferred.await(offered);
       assert.lengthOf(offers, 1);
+      assert.strictEqual(offers[0]!.sourceRunId, launch.turn.runId);
       const { turn, nativeId } = yield* startTurn(thread, fake);
       yield* fake.emit("approval/requested", approval("report-1"));
       const asked = yield* harness.awaitRequest();

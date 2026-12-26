@@ -1,3 +1,8 @@
+import { awaitedBackgroundTasks } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import { projectPromptTurns } from "@t3tools/client-runtime/work-log/prompt-turns";
+import { PromptFrame, PromptHeader } from "./PromptHeader";
+import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
 import {
   StackActions,
   useIsFocused,
@@ -21,6 +26,7 @@ import {
   type ThreadHistoryAutoLoadState,
 } from "@t3tools/client-runtime/state/threads";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isDelegatedAppThread } from "@t3tools/contracts/orchestrationV2";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type * as React from "react";
@@ -178,10 +184,17 @@ function LinkedThreadEntry(props: {
     return <SelectableMarkdownText markdown={entry.text} textStyle={styles.nativeTextStyle} />;
   }
   if (entry.type !== "message" || entry.message.text.trim() === "") return null;
+  if (entry.promptTurn?.titleIsPrompt) return null;
+  if (entry.promptPart && entry.message.role === "user")
+    return (
+      <Text selectable className="px-3 pb-2 text-foreground">
+        {resolveUserMessagePresentation(entry.message).text}
+      </Text>
+    );
   return entry.message.role === "user" ? (
     <View className="max-w-[88%] self-end rounded-2xl bg-user-bubble px-3.5 py-2.5">
       <Text selectable className="text-sm text-user-bubble-foreground">
-        {entry.message.text}
+        {resolveUserMessagePresentation(entry.message).text}
       </Text>
     </View>
   ) : (
@@ -286,7 +299,7 @@ export function LinkedThreadView(props: {
   const label = target.label;
   const failure = error === null ? null : linkedThreadFailure(error, { via, label }, m);
   const [feedCache] = useState(() => createThreadFeedCache());
-  const feed =
+  const source =
     projection === null
       ? []
       : buildThreadFeed(projection.visibleTurnItems, {
@@ -296,9 +309,30 @@ export function LinkedThreadView(props: {
           resolve: m,
           locale,
         });
+  const [expanded, setExpanded] = useState<ReadonlySet<string> | null>(null);
+  const { rows: feed, latestPrompt } = projectPromptTurns(source, source, {
+    plans: projection?.plans,
+    subagents: projection?.subagents,
+    awaitedTasks: projection ? awaitedBackgroundTasks(projection) : [],
+    expanded: expanded ?? new Set(),
+    runs: projection?.runs ?? [],
+    cache: feedCache.promptRows,
+  });
+  if (expanded === null && projection && latestPrompt && isDelegatedAppThread(projection.thread)) {
+    setExpanded(new Set([latestPrompt]));
+  }
+  const formatMessageTime = useMessageTimeFormatter();
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   // Follows new items only while the reader is already at the end.
   const atEnd = useRef(true);
+  const togglePrompt = (id: string) => {
+    atEnd.current = false;
+    setExpanded((current) => {
+      const next = new Set(current ?? []);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
   const showHistoryError =
     view !== null && view.thread.historyCursor !== null && view.history.failed;
   const lastLayoutHadHistoryError = useRef(false);
@@ -587,9 +621,25 @@ export function LinkedThreadView(props: {
                   <T>Nothing in this thread yet.</T>
                 </Text>
               ) : null}
-              {feed.map((entry) => (
-                <LinkedThreadEntry key={entry.id} entry={entry} target={target} />
-              ))}
+              <View>
+                {feed.map((entry) => (
+                  <PromptFrame key={entry.id} entry={entry} linked>
+                    {entry.promptTurn ? (
+                      <PromptHeader
+                        readOnly
+                        environmentId={target.environmentId}
+                        entry={entry}
+                        turn={entry.promptTurn}
+                        onToggle={togglePrompt}
+                        time={formatMessageTime(entry.createdAt)}
+                      />
+                    ) : null}
+                    {entry.promptTurn?.expanded === false ? null : (
+                      <LinkedThreadEntry entry={entry} target={target} />
+                    )}
+                  </PromptFrame>
+                ))}
+              </View>
               {failure === null ? null : <FailureCard failure={failure} stale onRetry={retry} />}
             </>
           )}

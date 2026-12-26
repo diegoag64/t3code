@@ -350,6 +350,20 @@ export function mergeOlderHistoryIntoProjection(
   };
 }
 
+/** Adds the runs of older rows; a run already held is newer and stays. */
+export function mergeOlderRunsIntoProjection(
+  projection: OrchestrationV2ThreadProjection,
+  olderRuns: ReadonlyArray<OrchestrationV2Run> | undefined,
+): OrchestrationV2ThreadProjection {
+  const held = new Set(projection.runs.map((run) => run.id));
+  const added = olderRuns?.filter((run) => !held.has(run.id)) ?? [];
+  if (added.length === 0) return projection;
+  return {
+    ...projection,
+    runs: [...added, ...projection.runs].sort((left, right) => left.ordinal - right.ordinal),
+  };
+}
+
 /** Adds the records of older subagents; a record already held is newer and stays. */
 export function mergeOlderSubagentsIntoProjection(
   projection: OrchestrationV2ThreadProjection,

@@ -360,6 +360,10 @@ const BUSY_THREAD_STATUSES: ReadonlySet<string> = new Set([
   "waiting",
 ]);
 
+export const submittedMessageAtom = Atom.family((_key: string) =>
+  Atom.make<MessageId | null>(null),
+);
+
 /**
  * Sends `text` into an existing thread with the composer's picks, else the thread's own; a busy
  * thread gets the follow-up setting (queue or steer).
@@ -424,13 +428,15 @@ export function sendMessage(
         },
       })
     : null;
-  const send = () =>
-    runAtomCommand(appAtomRegistry, threadEnvironment.startTurn, {
+  const messageId = MessageId.make(randomUUID());
+  const send = () => {
+    appAtomRegistry.set(submittedMessageAtom(scopedThreadKey(input)), messageId);
+    return runAtomCommand(appAtomRegistry, threadEnvironment.startTurn, {
       environmentId: input.environmentId,
       input: {
         threadId: input.threadId,
         message: {
-          messageId: MessageId.make(randomUUID()),
+          messageId,
           role: "user",
           text: restoreAttachmentOnlyBootstrapPrompt(
             input.text,
@@ -447,6 +453,7 @@ export function sendMessage(
         ...(input.onSent ? { waitForSession: true, onSent: input.onSent } : {}),
       },
     });
+  };
   return (
     compaction === null
       ? send()

@@ -365,6 +365,7 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
               thread,
               {
                 items: kept.thread.projection.visibleTurnItems,
+                runs: kept.thread.projection.runs,
                 subagents: kept.thread.projection.subagents,
                 messages: kept.thread.projection.messages,
               },

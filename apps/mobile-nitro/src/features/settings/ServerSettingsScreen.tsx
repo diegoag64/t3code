@@ -1,3 +1,10 @@
+import * as Equal from "effect/Equal";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  createPromptTitleBackfill,
+  promptBackfillLabels,
+  promptTitlesLabel,
+} from "@t3tools/client-runtime/state/prompt-title-backfill";
 import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
 import {
   T3_TOOLS_TITLE,
@@ -26,7 +33,7 @@ import {
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
 } from "@t3tools/contracts/settings";
 import { msg, part, plural, type Msg } from "gt-i18n";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
@@ -61,6 +68,7 @@ import {
   type ScopedMobileSettingsTarget,
   uniformMobileSetting,
 } from "./scopedServerSettings.ts";
+import { QuickslotsSection } from "./QuickslotsSection.tsx";
 import { DatabaseStorageNotice } from "./DatabaseStorageNotice.tsx";
 import { SourceControlSections } from "./SourceControlScreens.tsx";
 
@@ -732,6 +740,32 @@ export function ServerSettingsScreen() {
                 )}
               </GroupedSection>
             )}
+            {projectSelected ? null : (
+              <QuickslotsSection
+                slots={reference.settings.quickslots}
+                environmentId={reference.environment.environmentId}
+                mixed={
+                  !pending &&
+                  displayTargets.some(
+                    ({ settings }) =>
+                      !Equal.equals(settings.quickslots, reference.settings.quickslots),
+                  )
+                }
+                disabled={disabledFor("quickslots")}
+                managedReason={managed("quickslots")}
+                onChange={(quickslots) => write({ quickslots })}
+              />
+            )}
+            {!projectSelected &&
+              targets.map(({ environment }) =>
+                environment.serverConfig.environment.capabilities.promptTitleBackfill ? (
+                  <PromptTitles
+                    key={environment.environmentId}
+                    environmentId={environment.environmentId}
+                    label={environment.label}
+                  />
+                ) : null,
+              )}
             <GroupedSection title={m(msg("Preview browser"))}>
               {toggle(
                 "enableAgentBrowserAccess",
@@ -1108,3 +1142,43 @@ function AgentFeedbackSection(props: {
     </GroupedSection>
   );
 }
+
+function PromptTitles({ environmentId, label }: { environmentId: EnvironmentId; label: string }) {
+  const m = useMessages();
+  const allowed = useAtomValue(serverEnvironment.promptTitleBackfill.permissionAtom(environmentId));
+  const [controller] = useState(() =>
+    createPromptTitleBackfill((input) =>
+      runAtomCommand(
+        appAtomRegistry,
+        serverEnvironment.promptTitleBackfill,
+        { environmentId, input },
+        { reportFailure: false },
+      ),
+    ),
+  );
+  const view = useSyncExternalStore(
+    allowed ? controller.subscribe : disabledSubscription,
+    controller.getSnapshot,
+  );
+  const info = promptBackfillLabels(view, m);
+  if (!allowed) return null;
+  const title = m(promptTitlesLabel) + " · " + label;
+  return (
+    <GroupedSection title={title}>
+      <GroupedRow
+        title={info.label}
+        subtitle={info.description}
+        disabled={info.disabled}
+        onPress={() => void controller.run(info.action)}
+      />
+      {info.cancel && (
+        <GroupedRow
+          title={info.cancel}
+          disabled={info.disabled}
+          onPress={() => void controller.run("cancel")}
+        />
+      )}
+    </GroupedSection>
+  );
+}
+const disabledSubscription = () => () => {};

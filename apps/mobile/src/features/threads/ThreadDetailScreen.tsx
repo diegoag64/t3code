@@ -106,6 +106,7 @@ import {
   type ProviderSubagentStatus,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
+import { isDelegatedAppThread } from "@t3tools/contracts/orchestrationV2";
 import { getQueuedRunEdit, type QueuedRunEdit } from "../../state/queued-run-edit";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -365,6 +366,7 @@ export interface ThreadDetailScreenProps {
   readonly onStopThread: () => void;
   /** Present while the thread's queue is held. */
   readonly onResumeQueue: (() => Promise<void>) | null;
+  readonly resumableRunId?: RunId | null;
   readonly missingWorkspace?: ReturnType<typeof useMissingWorkspace>;
   readonly offersSideChat: boolean;
   readonly onSendMessage: (
@@ -546,6 +548,9 @@ function ThreadTimelineFeed(
     <ThreadFeed
       {...feedProps}
       feed={feed}
+      runs={structure?.projection.runs}
+      promptDetails={structure?.projection}
+      opensLatestPrompt={structure ? isDelegatedAppThread(structure.projection.thread) : false}
       cutOffRun={cutOffRun(
         feedProps.historyControls?.hasMoreHistory ? timelineVisibleTurnItems[0]?.item : undefined,
         structure?.projection.runs ?? [],
@@ -726,6 +731,7 @@ function ThreadDetailBody(
       setComposerHeight(height);
     }, COMPOSER_HEIGHT_SETTLE_MS);
   };
+  const [submittedMessageId, setSubmittedMessageId] = useState<MessageId | null>(null);
   const [anchorMessageId, setAnchorMessageId] = useState<MessageId | null>(null);
   const [isAtEnd, setIsAtEnd] = useState(true);
   const [sendingWithKeyboard, setSendingWithKeyboard] = useState(false);
@@ -1674,11 +1680,10 @@ function ThreadDetailBody(
       queuedMessageCount: props.selectedThreadQueueCount,
       deliveryDeferred: props.connectionStateLabel !== "connected",
     });
+    setSubmittedMessageId(messageId);
     setAnchorMessageId(nextAnchorMessageId);
     if (!dismissingKeyboard) composerEditorRef.current?.blur();
-    const followSubmission =
-      contentPresentationKind === "ready" &&
-      (dismissingKeyboard || nextAnchorMessageId === messageId);
+    const followSubmission = contentPresentationKind === "ready";
     if (dismissingKeyboard || followSubmission) {
       // Commit the optimistic row before UIKit chooses the closing scroll offset.
       requestAnimationFrame(() => {
@@ -1855,6 +1860,8 @@ function ThreadDetailBody(
         }
       : undefined,
     pendingHandoff: props.pendingHandoff,
+    resumableRunId: props.resumableRunId ?? null,
+    onResumeRun: props.canOperateThread ? props.onResumeQueue : null,
     statusLines,
     footer: props.missingWorkspace ? (
       <MissingWorkspaceCard thread={props.selectedThread} workspace={props.missingWorkspace} />
@@ -1879,6 +1886,7 @@ function ThreadDetailBody(
     listRef,
     freeze,
     anchorMessageId,
+    submittedMessageId: submittedMessageId ?? props.pendingCreationMessage?.messageId ?? null,
     openAtLastUserMessage,
     jumpToMessageId: jumpMessageLoaded ? jumpMessageId : null,
     onJumpedToMessage: () => finishThreadMessageJump(selectedThreadKey),

@@ -82,6 +82,7 @@ import {
   holdsHistoryCursor,
   mergeOlderHistoryIntoProjection,
   mergeOlderMessagesIntoProjection,
+  mergeOlderRunsIntoProjection,
   mergeOlderSubagentsIntoProjection,
   mergeRestoredHistoryMessagesIntoProjection,
   nextEarlierHistoryContinuationBudget,
@@ -1565,17 +1566,20 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                   projection = mergeRestoredHistoryMessagesIntoProjection(
                     mergeOlderMessagesIntoProjection(
                       mergeOlderSubagentsIntoProjection(
-                        mergeOlderHistoryIntoProjection(
-                          projection,
-                          entry.items,
-                          workAnchorId === undefined
-                            ? undefined
-                            : {
-                                anchorId: workAnchorId,
-                                nextCursor: entry.nextCursor,
-                                ...(entry.deferredTurn === true ? { deferredTurn: true } : {}),
-                              },
-                          placed,
+                        mergeOlderRunsIntoProjection(
+                          mergeOlderHistoryIntoProjection(
+                            projection,
+                            entry.items,
+                            workAnchorId === undefined
+                              ? undefined
+                              : {
+                                  anchorId: workAnchorId,
+                                  nextCursor: entry.nextCursor,
+                                  ...(entry.deferredTurn === true ? { deferredTurn: true } : {}),
+                                },
+                            placed,
+                          ),
+                          entry.runs,
                         ),
                         entry.subagents,
                       ),

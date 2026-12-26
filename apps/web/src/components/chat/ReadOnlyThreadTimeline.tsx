@@ -10,6 +10,7 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
+import { isDelegatedAppThread } from "@t3tools/contracts/orchestrationV2";
 import { useRef, useState, type ReactNode } from "react";
 
 import { useIncrementalTimelineEntries } from "~/hooks/useIncrementalTimelineEntries";
@@ -121,6 +122,8 @@ export function ReadOnlyThreadTimeline(props: {
             latestRun={activityRun}
             runningRunId={runningRunId}
             turnDiffSummaries={NO_TURN_DIFFS}
+            promptDetails={projection}
+            opensLatestPrompt={isDelegatedAppThread(projection.thread)}
             runs={projection.runs}
             routeThreadKey={threadKey}
             onOpenThread={ignore}

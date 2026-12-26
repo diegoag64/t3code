@@ -256,6 +256,18 @@ describe("thread execution presentation", () => {
       lastErrorClass: null,
     });
     expect(deriveResumableRunId(providerError, deriveThreadRuntime(providerError))).toBeNull();
+    // Queued work replaces the failed run; without any, only a server that accepts it can resume.
+    const resumable = (state: typeof providerError, supported: boolean) =>
+      deriveResumableRunId(state, deriveThreadRuntime(state), supported);
+    const idle = { ...providerError, runs: [failed] };
+    expect(resumable(providerError, true)).toBeNull();
+    expect(resumable(idle, false)).toBeNull();
+    expect(resumable(idle, true)).toBe(failed.id);
+    const rejected = {
+      ...idle,
+      turnItems: [{ ...item, failure: { ...item.failure, class: "validation_error" as const } }],
+    };
+    expect(resumable(rejected as never, true)).toBeNull();
     const workspaceMissing = {
       ...projection,
       turnItems: [

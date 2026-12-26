@@ -1,3 +1,6 @@
+import { awaitedBackgroundTasks } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { isSteerMessage } from "@t3tools/client-runtime/user-message";
+import { projectPromptTurns } from "@t3tools/client-runtime/work-log/prompt-turns";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
 import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
@@ -69,6 +72,7 @@ import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadGuestMessage } from "@t3tools/contracts/guestShare";
 import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
+import { isDelegatedAppThread } from "@t3tools/contracts/orchestrationV2";
 import { imageMimeType } from "@t3tools/shared/image";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -132,6 +136,7 @@ import {
   environmentThreadShells,
   projectAtomOrNone,
   threadEnvironment,
+  submittedMessageAtom,
   threadStateAtom,
   unconfirmedEnvironmentAtom,
   visitThread,
@@ -1441,6 +1446,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           hasSubagents={hasSubagents}
           cwd={cwd}
           canQuoteBase={hasComposer && canOperate}
+          resumeRun={hasComposer && canOperate && missingWorkspace === null ? stableResume : null}
           openAgents={openAgents}
           contentSidesLeft={contentSides.left}
           contentSidesRight={contentSides.right}
@@ -1536,6 +1542,7 @@ interface ThreadTimelinePaneProps {
   readonly hasSubagents: boolean;
   readonly cwd: string | null;
   readonly canQuoteBase: boolean;
+  readonly resumeRun: TimelineActions["resumeRun"];
   readonly openAgents: () => void;
   readonly contentSidesLeft: number;
   readonly contentSidesRight: number;
@@ -1560,6 +1567,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     hasSubagents,
     cwd,
     canQuoteBase,
+    resumeRun,
     openAgents,
     contentSidesLeft,
     contentSidesRight,
@@ -1633,11 +1641,22 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   const [jumpAnchor, setJumpAnchor] = useState<JumpAnchor | null>(null);
   const revealedMessageId = jumpId ?? jumpAnchor?.sourceId ?? null;
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
+  // Null until a prompt opens or closes here, so only an untouched thread picks its own.
+  const [openedPrompts, setExpandedPrompts] = useState<ReadonlySet<string> | null>(null);
+  // A subagent's thread is opened to see its work, so its latest prompt starts open.
+  const opensLatestPrompt = projection !== null && isDelegatedAppThread(projection.thread);
   const [expandedRows, setExpandedRows] = useState<ReadonlySet<string>>(new Set());
   // Latched from the first rows: the user message the thread opens at, or null for its end.
   const [openAnchorKey, setOpenAnchorKey] = useState<string | null | undefined>(() =>
     openAtLastUserMessage ? undefined : null,
   );
+  // "Go to top" borrows the list's anchor. A send clears it, so the new prompt comes into view.
+  const [topAnchor, setTopAnchor] = useState<{
+    readonly type: "user-message" | "automation-message";
+    readonly key: string;
+    readonly alignment: number;
+  } | null>(null);
+  const listedRef = useRef<ReadonlyArray<ListItem<Rows>>>([]);
   const [rows] = useState(
     () =>
       new ListDataSource<Rows>({
@@ -1654,6 +1673,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       }),
   );
 
+  const sentId = useAtomValue(submittedMessageAtom(scopedThreadKey(threadRef)));
+  const focusedSend = useRef<string | null>(null);
   const pendingMessage = useAtomValue(threadPendingMessageAtom(scopedThreadKey(threadRef)));
   const outboxEntry = useMemo(
     () => (pendingMessage === null ? null : pendingMessageEntry(pendingMessage)),
@@ -1681,6 +1702,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     setHeldEntry(listsMessage ? null : outboxEntry);
   }
   const pendingEntry = listsMessage ? null : (outboxEntry ?? heldEntry);
+  const submittedMessageId = sentId ?? pendingEntry?.id ?? null;
   const retryablePreparation = useMemo(
     () =>
       projection !== null &&
@@ -1733,6 +1755,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     readonly entries: ReadonlyMap<string, string>;
   } | null>(null);
 
+  const checkpoints = useAtomValue(environmentThreadDetails.checkpointSummariesAtom(threadRef));
   // The native List owns its rows outside React; the feed builder reuses its unchanged prefix.
   useEffect(() => {
     const feed = buildThreadFeed(items, {
@@ -1742,7 +1765,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       locale,
     });
     const runlessWorkActive = runlessWorkStartedAt !== null;
-    const presented = deriveThreadFeedPresentation(
+    const unfolded = deriveThreadFeedPresentation(
       feed,
       latestRun,
       expandedRuns,
@@ -1762,6 +1785,34 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       m,
       locale,
     );
+    const {
+      rows: presented,
+      submittedPrompt,
+      latestPrompt,
+    } = projectPromptTurns(feed, unfolded, {
+      expandedGroups,
+      checkpoints,
+      plans: projection?.plans,
+      subagents: projection?.subagents,
+      awaitedTasks: projection ? awaitedBackgroundTasks(projection) : [],
+      submittedMessageId,
+      runs: projection?.runs ?? [],
+      latestRun,
+      expanded: openedPrompts ?? new Set(),
+      cache: feedCache.promptRows,
+    });
+    if (submittedMessageId && focusedSend.current !== submittedMessageId && submittedPrompt) {
+      focusedSend.current = submittedMessageId;
+      setOpenAnchorKey(submittedPrompt);
+      setTopAnchor(null);
+      setExpandedPrompts(new Set([submittedPrompt]));
+      return;
+    }
+    if (opensLatestPrompt && openedPrompts === null && latestPrompt) {
+      // oxlint-disable-next-line react/set-state-in-effect -- The feed is built here for the native List; its first rows decide the open prompt and the opening anchor once.
+      setExpandedPrompts(new Set([latestPrompt]));
+      return;
+    }
     foldExpansion.syncPresentedFolds(presented);
     const unsettledRunId = threadFeedRunIsUnsettled(latestRun) ? latestRun.runId : null;
     const failedRunIds = failedFeedRunIds(feed, latestRun, feedCache);
@@ -1887,11 +1938,16 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       });
     }
 
-    const lastUserMessage = listed.findLast((item) => item.type === "user-message");
+    listedRef.current = listed;
+    const lastUserMessage = listed.findLast(
+      (item) =>
+        item.type === "user-message" &&
+        item.data.entry.type === "message" &&
+        !isSteerMessage(item.data.entry.message),
+    );
     // Setup and pending rows can arrive before the feed; only its own rows decide the anchor.
     if (openAnchorKey === undefined && presented.length > 0) {
       const anchor = openAtLastUserMessage ? lastUserMessage : undefined;
-      // oxlint-disable-next-line react/set-state-in-effect -- The feed is built here for the native List; its first rows decide the opening anchor once.
       setOpenAnchorKey(anchor?.key ?? null);
       // The anchor reaches the list before its first rows, so it never paints the end first.
       if (anchor) return;
@@ -1908,6 +1964,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       if (step._tag === "show") {
         const { id: key } = step.entry;
         setOpenAnchorKey(null);
+        setTopAnchor(null);
         setJumpAnchor((previous) => ({
           type: entryCellType(step.entry),
           key,
@@ -2049,6 +2106,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     environmentId,
     expandedGroups,
     expandedRows,
+    openedPrompts,
+    opensLatestPrompt,
     expandedRuns,
     failedAnchorsByRun,
     feedCache,
@@ -2070,6 +2129,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     m,
     mergeBackPending,
     pendingEntry,
+    submittedMessageId,
+    checkpoints,
     pendingGuestMessages,
     preparingWorktree,
     projection,
@@ -2129,6 +2190,28 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           },
         });
       },
+      resumeRun,
+      togglePrompt: (id) => setExpandedPrompts((current) => toggled(current ?? new Set(), id)),
+      goToPromptTop: (rowId) => {
+        const items = listedRef.current;
+        const end = items.findIndex((item) => item.key === rowId);
+        const header = items
+          .slice(0, end + 1)
+          .findLast(
+            (item) =>
+              (item.type === "user-message" || item.type === "automation-message") &&
+              item.data.entry.promptTurn,
+          );
+        if (header?.type !== "user-message" && header?.type !== "automation-message") return;
+        const { type, key } = header;
+        // The list only moves for a changed anchor; an imperceptible alignment change lets a
+        // second press on the same prompt count.
+        setTopAnchor((current) => ({
+          type,
+          key,
+          alignment: current?.key === key && current.alignment === 0 ? 0.0001 : 0,
+        }));
+      },
       toggleRow: (rowId, groupId) => {
         setExpandedRows((current) => toggled(current, rowId));
         // A lone call stands in for its group: they open and close together.
@@ -2143,7 +2226,17 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           input: { threadId },
         }),
     }),
-    [canQuote, canQuoteBase, cwd, environmentId, foldExpansion, openAgents, threadId, threadRef],
+    [
+      canQuote,
+      canQuoteBase,
+      cwd,
+      environmentId,
+      foldExpansion,
+      openAgents,
+      resumeRun,
+      threadId,
+      threadRef,
+    ],
   );
 
   const timeline = useMemo(
@@ -2152,11 +2245,13 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         dataSource={rows}
         renderers={renderers}
         estimatedItemSize={140}
-        {...(jumpAnchor
-          ? { anchorItem: jumpAnchor }
-          : openAnchorKey
-            ? { anchorItem: { type: "user-message" as const, key: openAnchorKey } }
-            : {})}
+        {...(topAnchor
+          ? { anchorItem: topAnchor }
+          : jumpAnchor
+            ? { anchorItem: jumpAnchor }
+            : openAnchorKey
+              ? { anchorItem: { type: "user-message" as const, key: openAnchorKey } }
+              : {})}
         // UIKit insets top/bottom safe area; KeyboardInset covers the composer up to its top edge.
         contentPadding={{
           left: contentSidesLeft,
@@ -2167,7 +2262,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         layout={{ flex: 1 }}
       />
     ),
-    [rows, jumpAnchor, openAnchorKey, contentSidesLeft, contentSidesRight],
+    [rows, topAnchor, jumpAnchor, openAnchorKey, contentSidesLeft, contentSidesRight],
   );
 
   const showEmptyPlaceholder =

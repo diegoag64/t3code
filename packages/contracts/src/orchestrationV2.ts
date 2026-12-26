@@ -995,6 +995,8 @@ export const OrchestrationV2Run = Schema.Struct({
   contextHandoffId: Schema.NullOr(ContextHandoffId),
   restartContinuationOfRunId: Schema.optional(RunId),
   manualContinuationOfRunId: Schema.optional(RunId),
+  /** The run whose background work was still going when this message reached the agent. */
+  sentDuringWorkOfRunId: Schema.optional(RunId),
   usageLimitContinuationOfRunId: Schema.optional(RunId),
   delegatedTaskId: Schema.optional(NodeId),
   workStartedAt: Schema.optional(Schema.DateTimeUtc),
@@ -2519,6 +2521,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       type: Schema.Literal("dynamic_tool"),
       toolName: Schema.NullOr(TrimmedNonEmptyString),
       viewedImagePath: Schema.optional(TrimmedNonEmptyString),
+      /** Indexed tool-output-image assets available without fetching the full tool result. */
+      outputImageCount: Schema.optional(PositiveInt),
       /** Read when the tool finished, so clients reserve the image's space before it loads. */
       viewedImageDimensions: Schema.optional(AssetImageDimensions),
       input: Schema.Unknown,
@@ -3962,6 +3966,7 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     requestId: CommandId,
     title: Schema.optional(TrimmedNonEmptyString),
+    prompt: Schema.optional(Schema.Struct({ messageId: MessageId, only: Schema.Boolean })),
     outcome: Schema.optional(ThreadTitleRegenerationOutcome),
   }),
   Schema.Struct({
@@ -4949,6 +4954,8 @@ export const OrchestrationV2ThreadHistoryPage = withRecordIdTable(
     ),
     nextCursor: Schema.NullOr(TrimmedNonEmptyString),
     hasMoreHistory: Schema.Boolean,
+    /** Runs of the page's items, which a bounded snapshot can omit. */
+    runs: Schema.optionalKey(Schema.Array(OrchestrationV2Run)),
     /** Records of the page's subagent items, which a bounded snapshot can omit. */
     subagents: Schema.optionalKey(Schema.Array(OrchestrationV2Subagent)),
     /** Records of the page's message items, which a bounded snapshot can omit. */

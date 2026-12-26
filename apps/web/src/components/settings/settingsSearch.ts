@@ -1006,6 +1006,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("enter return command ctrl multiline prompt new line composer")],
   },
   {
+    id: "quickslots",
+    title: msg("Quickslots"),
+    to: "/settings/chat",
+    searchTerms: [msg("model shortcuts colors squares insert subagent mention composer")],
+    environmentOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "resize-image-attachments",
     title: msg("Resize image attachments"),
     to: "/settings/chat",
@@ -1166,6 +1174,13 @@ const SETTINGS_SEARCH_ITEMS = [
       msg("Text generation"),
       msg("generated thread titles source control content default provider"),
     ],
+  },
+  {
+    id: "prompt-titles",
+    title: msg("Generate missing prompt titles"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("Text generation")],
   },
   {
     id: "prompt-suggestions",

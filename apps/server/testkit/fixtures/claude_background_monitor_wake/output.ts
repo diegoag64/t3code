@@ -65,6 +65,8 @@ export function assertClaudeBackgroundMonitorWakeOutput(
   ]);
 
   const [rootRun, wakeRun] = projection.runs;
+  const wakeMessage = projection.messages.find((message) => message.id === wakeRun?.userMessageId);
+  assert.equal(wakeMessage?.notification?.sourceRunId, rootRun?.id);
   assert.deepEqual(runTexts(projection, rootRun?.id), ["STARTED"]);
   assert.deepEqual(runTexts(projection, wakeRun?.id), ["WAKE_DONE"]);
 

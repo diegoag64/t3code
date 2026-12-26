@@ -22,6 +22,7 @@ import {
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
+import type { Quickslot } from "@t3tools/contracts/settings";
 import {
   collectProviderUsageLimits,
   hasProviderUsageLimits,
@@ -90,7 +91,9 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { insertQuickslotMention } from "@t3tools/client-runtime/quickslots";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
+import { ComposerQuickslots } from "./ComposerQuickslots";
 import { ComposerAddSecretSheet } from "./ComposerAddSecretSheet";
 import { useSecurePastedKeys } from "./useSecurePastedKeys";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
@@ -501,6 +504,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     if (!target) return;
     const prefix = leadingBoundary(target.text, target.start);
     insertComposerDraftText(composerDraftKey, `${prefix}${reference} `, target);
+  };
+  const insertQuickslot = (slot: Quickslot) => {
+    const target = captureComposerDraftInsertion(composerDraftKey);
+    const { text, cursor } = insertQuickslotMention(target.text, target, slot);
+    setComposerDraftText(composerDraftKey, text);
+    rememberComposerDraftSelection(composerDraftKey, text, { start: cursor, end: cursor });
   };
   const composerMenu = useComposerCommandMenu({
     projects,
@@ -1340,6 +1349,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     </View>
                   ) : null}
                 </View>
+              ) : null}
+              {compactEditor.isExpanded ? (
+                <ComposerQuickslots
+                  slots={props.serverConfig?.settings.quickslots ?? []}
+                  options={mentionModelOptions}
+                  disabled={isEditorLocked}
+                  onInsert={insertQuickslot}
+                />
               ) : null}
               <View
                 className="min-w-0 shrink flex-row items-center"

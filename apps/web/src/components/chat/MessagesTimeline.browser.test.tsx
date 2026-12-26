@@ -55,7 +55,7 @@ import {
   type PendingApproval,
   deriveTimelineEntriesFromVisibleTurnItems,
 } from "../../session-logic";
-import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
+import { ViewedImages } from "./TimelineWorkEntryRow";
 import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
@@ -2118,16 +2118,11 @@ describe("MessagesTimeline attachments", () => {
           } as never
         }
       >
-        <ViewedImagesTimelineRow
-          row={{
-            kind: "viewed-images",
-            id: "viewed",
-            createdAt: CREATED_AT,
-            images: ["/repo/first.png", "/repo/second.png", "/repo/third.png"].map((path) => ({
-              path,
-              pending: false,
-            })),
-          }}
+        <ViewedImages
+          images={["/repo/first.png", "/repo/second.png", "/repo/third.png"].map((path) => ({
+            path,
+            pending: false,
+          }))}
         />
       </TimelineRowCtx>,
     );
@@ -2851,7 +2846,8 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
         createdBy: "user",
         creationSource: "web",
         inputIntent: "turn_start",
-        text: "Check workspace",
+        title: "Check workspace",
+        text: "Tell me which directory the shell is running in.",
         attachments: [],
       }),
       makeItem(foldedRunId, "cmd-before-error", 1, {
@@ -2892,7 +2888,12 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
   await expect.element(screen.getByText("The provider stopped this turn.")).toBeVisible();
   expect(screen.container.querySelector('[data-work-entry-id="cmd-before-error"]')).toBeNull();
 
-  await click(screen.button(/^Worked/));
+  expect(screen.text()).not.toContain("Tell me which directory");
+  await click(screen.button(/^Check workspace.*Failed/));
+  await expect
+    .element(screen.getByText("Tell me which directory the shell is running in."))
+    .toBeVisible();
+  await click(screen.button("Activity"));
   await vi.waitFor(() => {
     const row = screen.container.querySelector('[data-work-entry-id="cmd-before-error"]');
     expect(row).not.toBeNull();
@@ -2959,6 +2960,7 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
       isWorking={false}
     />,
   );
+  await click(screen.button(/^Inspect status.*Failed/));
   await vi.waitFor(() => {
     const row = screen.container.querySelector('[data-work-entry-id="cmd-trailing-running"]');
     expect(row).not.toBeNull();

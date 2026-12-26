@@ -47,6 +47,7 @@ export function assertClaudeBackgroundTaskWakeOutput(
   assert.deepEqual(creators, ["user:web", "agent:provider", "user:web"]);
   const wakeMessage = projection.messages.find((message) => message.id === wakeRun?.userMessageId);
   assert.equal(wakeMessage?.text, WAKE_SUMMARY);
+  assert.equal(wakeMessage?.notification?.sourceRunId, rootRun?.id);
 
   const rosterIndex = result.domainEvents.findIndex(
     (event) =>

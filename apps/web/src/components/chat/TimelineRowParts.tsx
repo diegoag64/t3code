@@ -5,6 +5,22 @@ import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
+// Icons sit in a 24px column and text starts 36px in, matching WorkLogRow inside the panel.
+// The radius is the activity panel's rounded-lg minus its 4px padding.
+export const ACTIVITY_DISCLOSURE_CLASS_NAME =
+  "min-h-8 w-full gap-1.5 rounded-sm ps-1.5 pe-2.5 text-start font-medium hover:bg-foreground/5 active:bg-foreground/10 dark:hover:bg-foreground/10 dark:active:bg-foreground/15";
+
+export function ActivityIconSlot({ children }: { children: ReactNode }) {
+  return (
+    <span
+      aria-hidden
+      className="flex w-6 shrink-0 items-center justify-center [&>svg]:size-4 [&>svg]:shrink-0"
+    >
+      {children}
+    </span>
+  );
+}
+
 export const MESSAGE_HEADING_LEVEL = 3;
 
 /** How headings name the thread owner's messages. Unset, the reader is the owner: "You". */

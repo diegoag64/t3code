@@ -8,6 +8,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { TextGenerationError } from "@t3tools/contracts/git";
@@ -16,6 +17,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -273,6 +275,138 @@ function forkSeededSource(prefix: string, sideChat = false, rollbackPriorRun = t
 }
 
 describe("ThreadTitleRegenerationService", () => {
+  it.effect(
+    "previews missing titles, pauses after the current request and skips completed titles on rescan",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Latch.make(false);
+        const gate = yield* Latch.make(false);
+        const harness = makeHarness({
+          generateTitle: () =>
+            started.open.pipe(Effect.andThen(gate.await), Effect.as({ title: "Existing prompt" })),
+        });
+        yield* Effect.gen(function* () {
+          const {
+            backfill: { control: backfill, drain },
+          } = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          for (const key of ["one", "two", "archived"]) {
+            const threadId = yield* createThread({ command: key + ":create", thread: key });
+            yield* dispatchUserMessage({
+              command: key + ":send",
+              threadId,
+              text: "Fix the filter",
+            });
+            if (key === "archived")
+              yield* threads.dispatch({
+                type: "thread.archive",
+                commandId: CommandId.make("archive"),
+                threadId,
+              });
+          }
+          const status = Effect.gen(function* () {
+            yield* drain;
+            return yield* backfill({ action: "status" });
+          });
+          const { previewId } = yield* backfill({ action: "preview" });
+          assert.include(yield* status, { phase: "ready", total: 2 });
+          yield* backfill({ action: "start", previewId: "stale" });
+          assert.equal(harness.generateThreadTitle.mock.calls.length, 0);
+          yield* backfill({ action: "start", previewId });
+          yield* started.await;
+          yield* backfill({ action: "pause", previewId });
+          yield* gate.open;
+          assert.include(yield* status, { phase: "paused", processed: 1 });
+          yield* backfill({ action: "resume", previewId });
+          assert.include(yield* status, { phase: "done", processed: 2, failed: 0 });
+          yield* backfill({ action: "preview" });
+          assert.include(yield* status, { phase: "done", total: 0 });
+          assert.equal(harness.generateThreadTitle.mock.calls.length, 2);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+  it.effect("titles a short prompt and repairs a missed title without renaming the thread", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness();
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const threadId = yield* createThread({ command: "prompt:create", thread: "prompt:thread" });
+        yield* dispatchUserMessage({ command: "prompt:missed", threadId, text: "Check taxes" });
+        const first = (yield* threads.getThreadProjection(threadId)).runs[0]!;
+        const now = yield* DateTime.now;
+        const sink = yield* EventSink.EventSinkV2;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("prompt:reply"),
+              type: "turn-item.updated",
+              threadId,
+              runId: first.id,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make("reply"),
+                threadId,
+                runId: first.id,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 2,
+                status: "completed",
+                title: null,
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                type: "assistant_message",
+                messageId: MessageId.make("reply"),
+                text: "I suggest fixing tax rounding.\n```\ninternal output\n```",
+                streaming: false,
+              },
+            },
+            {
+              id: EventId.make("prompt:missed:complete"),
+              type: "run.updated",
+              threadId,
+              runId: first.id,
+              occurredAt: now,
+              payload: { ...first, status: "completed", startedAt: now, completedAt: now },
+            },
+          ],
+        });
+        const command = "prompt:short";
+        const requestId = CommandId.make(command);
+        const text = "Do that and review checkout discounts";
+        yield* dispatchUserMessage({ command, threadId, text });
+        const effect = (yield* outbox.listByCommandId(requestId)).find(
+          (effect) => effect.request.type === "thread-title.generate",
+        );
+        assert.isTrue(effect?.request.type === "thread-title.generate");
+        if (effect?.request.type !== "thread-title.generate") return;
+        assert.include(effect.request.kind, { type: "initial", promptOnly: true });
+        yield* service.execute({ threadId, requestId, kind: effect.request.kind });
+        const projection = yield* threads.getThreadProjection(threadId);
+        assert.equal(projection.thread.title, "Seed title");
+        assert.deepEqual(
+          projection.turnItems
+            .filter((item) => item.type === "user_message")
+            .map((item) => item.title),
+          ["Generated title", "Generated title"],
+        );
+        yield* service.execute({ threadId, requestId, kind: effect.request.kind });
+        assert.deepEqual(
+          harness.generateThreadTitle.mock.calls.map(([input]) => input?.message),
+          [text, "Check taxes"],
+        );
+        assert.deepEqual(
+          harness.generateThreadTitle.mock.calls.map(([input]) => input?.previousReply),
+          ["I suggest fixing tax rounding.", undefined],
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
   it.effect("keeps a title set before the first message unless it is a placeholder", () =>
     Effect.gen(function* () {
       const seed = "work on this and pr to dev";
@@ -346,7 +480,10 @@ describe("ThreadTitleRegenerationService", () => {
           assert.equal(settled.thread.title, expectedTitle ?? title, key);
           assert.equal(
             (yield* outbox.listByCommandId(requestId)).some(
-              (effect) => effect.request.type === "thread-title.generate",
+              (effect) =>
+                effect.request.type === "thread-title.generate" &&
+                effect.request.kind.type === "initial" &&
+                !effect.request.kind.promptOnly,
             ),
             generates,
             key,
@@ -565,40 +702,50 @@ describe("ThreadTitleRegenerationService", () => {
     }),
   );
 
-  it.effect("retries an initial title after a transient failure", () =>
-    Effect.gen(function* () {
-      const harness = makeHarness({
-        generateTitle: () =>
-          Effect.fail(
-            new TextGenerationError({
-              operation: "generateThreadTitle",
-              detail: "Codex CLI request timed out.",
+  it.effect.each([false, true])(
+    "retries a transient title failure (prompt only: %s)",
+    (promptOnly) =>
+      Effect.gen(function* () {
+        const harness = makeHarness({
+          generateTitle: () =>
+            Effect.fail(
+              new TextGenerationError({
+                operation: "generateThreadTitle",
+                detail: "Codex CLI request timed out.",
+              }),
+            ),
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+          const threadId = yield* createThread({
+            command: "command:title:timeout:create",
+            thread: "thread:title:timeout",
+          });
+          yield* dispatchUserMessage({
+            command: "command:title:timeout:message",
+            threadId,
+            text: "Fix the flaky login test",
+          });
+          const requestId = yield* armRegeneration({ command: "command:title:timeout", threadId });
+          const messageId = MessageId.make("command:title:timeout:message:message");
+
+          const fiber = yield* Effect.forkChild(
+            service.execute({
+              threadId,
+              requestId,
+              kind: {
+                type: "initial",
+                messageId,
+                ...(promptOnly ? { promptOnly: true as const } : {}),
+              },
             }),
-          ),
-      });
-      yield* Effect.gen(function* () {
-        const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
-        const threadId = yield* createThread({
-          command: "command:title:timeout:create",
-          thread: "thread:title:timeout",
-        });
-        yield* dispatchUserMessage({
-          command: "command:title:timeout:message",
-          threadId,
-          text: "Fix the flaky login test",
-        });
-        const requestId = yield* armRegeneration({ command: "command:title:timeout", threadId });
-        const messageId = MessageId.make("command:title:timeout:message:message");
+          );
+          yield* TestClock.adjust("1 minute");
+          yield* Fiber.join(fiber);
 
-        const fiber = yield* Effect.forkChild(
-          service.execute({ threadId, requestId, kind: { type: "initial", messageId } }),
-        );
-        yield* TestClock.adjust("1 minute");
-        yield* Fiber.join(fiber);
-
-        assert.equal(harness.generateThreadTitle.mock.calls.length, 3);
-      }).pipe(Effect.provide(harness.layer));
-    }),
+          assert.equal(harness.generateThreadTitle.mock.calls.length, 3);
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 
   it.effect("clears the initial title marker within a minute when the provider hangs", () =>

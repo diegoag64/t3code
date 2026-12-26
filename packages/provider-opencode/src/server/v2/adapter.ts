@@ -260,6 +260,7 @@ interface Wake {
   readonly events: Array<OpenCode2Client.OpenCode2StreamEvent>;
   running: boolean;
   readonly reports: Array<BackgroundWorkReport>;
+  readonly sourceRunId: RunId | undefined;
   readonly detail: string | null;
   dropped: boolean;
   readonly after: string | undefined;
@@ -349,6 +350,7 @@ interface ThreadState {
       readonly inboxId: string;
       readonly childId: string;
       readonly report: BackgroundWorkReport;
+      readonly runId?: RunId | undefined;
       readonly text: string;
     }
   >;
@@ -1230,6 +1232,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     };
 
     const shellInfo = new Map<string, Shell.Info & { readonly directory?: string | undefined }>();
+    // A shell or script can leave the roster before its report arrives.
+    const workRuns = new Map<string, RunId>();
+    const rememberWorkRun = (id: string, runId: RunId | null | undefined) => {
+      if (runId == null || workRuns.has(id)) return;
+      workRuns.set(id, runId);
+      if (workRuns.size > 128) workRuns.delete(workRuns.keys().next().value!);
+    };
     const shells = new Map<
       string,
       {
@@ -2179,6 +2188,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         }));
       for (const [taskId, shell] of shells) {
         if (shell.running && sessions.includes(shell.state)) {
+          rememberWorkRun(taskId, shell.turn?.input.runId ?? shell.recoveredRunId);
           roster.push({
             taskId,
             kind: "command",
@@ -2193,6 +2203,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       }
       for (const session of sessions) {
         for (const taskId of session.scriptJobs) {
+          rememberWorkRun(taskId, session.active?.input.runId);
           roster.push({ taskId, kind: "background_task", description: "Code Mode script" });
         }
       }
@@ -2853,6 +2864,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         detail: wake.detail,
         messageId: wake.messageId,
         ...(notification === null ? {} : { notification }),
+        sourceRunId: wake.sourceRunId,
         dispatchIfCurrent: (dispatch) =>
           wake.dropped ? Effect.succeedNone : Effect.asSome(dispatch),
       });
@@ -3825,6 +3837,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         events: [],
         running: true,
         reports: delivered.map((entry) => entry.report),
+        sourceRunId: delivered.findLast((entry) => entry.runId !== undefined)?.runId,
         detail: delivered.length === 0 ? null : delivered.map((entry) => entry.text).join("\n\n"),
         dropped: false,
         after: delivered.at(-1)?.inboxId,
@@ -3938,6 +3951,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         state.reports.set(inboxId, {
           inboxId,
           childId: id,
+          runId: workRuns.get(id),
           text: payload.text,
           report: {
             kind: "background_task",
@@ -3954,6 +3968,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         state.reports.set(inboxId, {
           inboxId,
           childId: id ?? inboxId,
+          runId: id === undefined ? undefined : workRuns.get(id),
           text: payload.text,
           report: {
             kind: "command",

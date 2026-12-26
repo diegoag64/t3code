@@ -1,5 +1,6 @@
+import * as Effect from "effect/Effect";
 import { assert, describe, it } from "@effect/vitest";
-import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { ScheduledTaskId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
@@ -9,6 +10,62 @@ const altModel = { instanceId: ProviderInstanceId.make("codex_alt"), model: "gpt
 const claudeModel = { instanceId: ProviderInstanceId.make("claude"), model: "claude-sonnet-4-6" };
 
 describe("Spec: Queue and Holds", () => {
+  it.effect("sends a follow-up straight away while the agent waits, and records on what", () => {
+    const story = Story.make({ name: "follow-up-during-work" });
+    const joins = (thread: ThreadId, joined: boolean) =>
+      Story.projection(thread, ({ runs }) => {
+        assert.equal(runs[1]?.sentDuringWorkOfRunId, joined ? runs[0]?.id : undefined);
+      });
+    const command = (thread: ThreadId, awaited: boolean) =>
+      Story.emit(
+        Provider.backgroundTasks(thread, [
+          { taskId: "build", kind: "command", ...(awaited ? { awaited: true } : {}) },
+        ]),
+      );
+    const send = (thread: ThreadId) =>
+      Story.when(Thread.send(thread, "follow-up", { deliveryIntent: "auto" }));
+    const build = Thread.ref("follow-up-build");
+    const fresh = Thread.ref("follow-up-fresh");
+    const server = Thread.ref("follow-up-dev-server");
+    const parent = Thread.ref("follow-up-parent");
+    const child = Thread.ref("follow-up-child");
+    return Effect.all([
+      story(
+        Story.runningTurn(build, "build it"),
+        command(build, true),
+        Story.emit(Provider.turnCompleted(build)),
+        send(build),
+        Story.turnStarts(build, "follow-up"),
+        joins(build, true),
+      ),
+      story(
+        Story.runningTurn(fresh, "build it"),
+        command(fresh, true),
+        Story.emit(Provider.turnCompleted(fresh)),
+        Story.when(Thread.send(fresh, "follow-up", { deliveryIntent: "auto", freshContext: true })),
+        Story.turnStarts(fresh, "follow-up"),
+        joins(fresh, false),
+      ),
+      story(
+        Story.runningTurn(server, "start the dev server"),
+        command(server, false),
+        Story.emit(Provider.turnCompleted(server)),
+        send(server),
+        Story.turnStarts(server, "follow-up"),
+        joins(server, false),
+      ),
+      story(
+        Story.runningTurn(parent, "review it"),
+        Story.emit(Provider.nativeChild(parent, { child, status: "running" })),
+        // Queued behind the turn, it still reaches the agent during the review.
+        Story.when(Thread.queue(parent, "follow-up")),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.turnStarts(parent, "follow-up"),
+        joins(parent, true),
+      ),
+    ]);
+  });
+
   it.effect.each(["provider_error", "usage_limit"] as const)(
     "holds a queued message after a %s failure until resumed or reset passes",
     (failureClass) => {

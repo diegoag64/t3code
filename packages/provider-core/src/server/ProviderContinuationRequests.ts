@@ -16,6 +16,10 @@ export interface ProviderContinuationRequest {
   readonly driver: ProviderDriverKind;
   readonly detail: string | null;
   readonly notification?: OrchestrationV2Notification;
+  /** The run that started the work this wake reports, for adapters whose roster has dropped it. */
+  readonly sourceRunId?: RunId | undefined;
+  /** The background tasks this wake reports, as the provider thread lists them. */
+  readonly taskIds?: ReadonlyArray<string>;
   readonly delegatedCompletion?: {
     readonly parentRunId: RunId;
     readonly generation: number;

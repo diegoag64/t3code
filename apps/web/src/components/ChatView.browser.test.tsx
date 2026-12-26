@@ -160,6 +160,11 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
   };
 });
 
+// Without the app's styles the timeline has no height limit, and end alignment would grow it forever.
+const timelineHeight = document.createElement("style");
+timelineHeight.textContent = "[data-assistant-citation-viewport] > * { max-height: 600px; }";
+document.head.append(timelineHeight);
+
 it("a new draft does not load its reserved thread before the server lists it", async () => {
   using _environment = installFakeEnvironment([]);
   using fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -550,7 +555,7 @@ it.each(["new", "existing"] as const)(
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByText("Sending once image is ready")).toBeVisible();
     await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
-    await expect.element(page.getByText(`Answer 0 for upload-wait-other-${kind}.`)).toBeVisible();
+    await expect.element(page.getByText(`upload-wait-other-${kind}: question 0`)).toBeVisible();
 
     compressed.resolve();
     await vi.waitFor(() => {
@@ -577,7 +582,7 @@ it("a file picked after the phone composer collapses still attaches", async () =
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   using _uploads = acceptAttachmentUploads();
   const editor = page.getByTestId("composer-editor");
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   await userEvent.click(editor);
   await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
   const input = document.querySelector<HTMLInputElement>(
@@ -665,7 +670,7 @@ it("a rejected send leaves the timeline when a new draft was typed meanwhile", a
     holdCommand: (command) => command.type === "message.dispatch",
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
 
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);
@@ -777,7 +782,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   using _uploads = acceptAttachmentUploads();
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
 
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
   const image = page.getByRole("img", { name: "shot.png" });
@@ -820,6 +825,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   );
 
   // A reply alone is enough to send.
+  await page.getByText(`${thread.id}: question 0`).first().click();
   await page.getByRole("button", { name: "Reply to this response" }).first().click();
   await userEvent.click(editor);
   await insertText("/side ");
@@ -858,7 +864,7 @@ it("/fork from the command menu leaves a draft with an image alone, as sending /
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   using _uploads = acceptAttachmentUploads();
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
 
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
   await userEvent.click(editor);
@@ -884,7 +890,7 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   const prompt = "/side what is this?";
   useComposerDraftStore.getState().setPrompt(threadRef, prompt);
 
@@ -912,7 +918,7 @@ it("returns focus to the pop-out composer when one of its menus closes", async (
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   using _environment = installFakeEnvironment([thread]);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
 
   expect(await openThreadPopout(threadRef, () => import("./threadPopoutChat"))).toBe(true);
   const popoutWindow = threadPopoutWindow(threadRef)!;
@@ -979,10 +985,18 @@ it("copies selected Markdown and user context chips in a thread pop-out", async 
   using _environment = installFakeEnvironment([thread]);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   const answer = `Answer 0 for ${thread.id}.`;
-  await expect.element(page.getByText(answer)).toBeVisible();
+  await expect.element(page.getByText(/^Check .* please$/)).toBeVisible();
 
   expect(await openThreadPopout(threadRef, () => import("./threadPopoutChat"))).toBe(true);
   const popout = threadPopoutWindow(threadRef)!.document;
+  const prompt = await vi.waitFor(() => {
+    const button = [...popout.querySelectorAll("button")].find((b) =>
+      b.textContent?.startsWith("Check "),
+    );
+    expect(button).toBeDefined();
+    return button!;
+  });
+  if (prompt.getAttribute("aria-expanded") === "false") act(() => prompt.click());
   const paragraph = await vi.waitFor(() => {
     const match = [...popout.querySelectorAll("p")].find((p) => p.textContent === answer);
     expect(match).toBeDefined();
@@ -1091,7 +1105,7 @@ it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone 
   await page.viewport(390, 844);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
 
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   // Collapsed phone composer surfaces the suggestion before expanding.
   await expect
     .element(page.getByRole("button", { name: "Expand composer" }))
@@ -1115,7 +1129,7 @@ it("pastes oversized local files as path chips in full access and keeps the limi
   const thread = threadWithHistory("oversized-local-paste", 1);
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
   await userEvent.click(editor);
   await insertText("extract this OLD please");
@@ -1318,7 +1332,7 @@ it.each([
   // The upload never finishes, as on a slow link when the page reloads.
   using _send = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(() => {});
   const editor = page.getByTestId("composer-editor");
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   await userEvent.click(editor);
   if (hasFile) {
     const input = document.querySelector<HTMLInputElement>(
@@ -1373,7 +1387,7 @@ it("recovers a saved voice recording from IndexedDB when reloaded mid-upload", a
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   using _uploads = acceptAttachmentUploads();
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
 
   await vi.waitFor(() => {
     const recovered = useComposerDraftStore.getState().getComposerDraft(threadRef)?.files[0];
@@ -1496,9 +1510,9 @@ it("/fork in an embedded side chat forks from its last completed response", asyn
   const sideChatRef = scopeThreadRef(ENVIRONMENT_ID, sideChat.id);
   using _environment = installFakeEnvironment([parent, sideChat], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${parent.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${parent.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${parent.id}: question 0`)).toBeVisible();
   act(() => useRightPanelStore.getState().openThread(parentRef, sideChat.id));
-  await expect.element(page.getByText(`Answer 0 for ${sideChat.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${sideChat.id}: question 0`)).toBeVisible();
 
   const sideEditor = page.getByTestId("side-thread-pane").getByTestId("composer-editor");
   await userEvent.click(sideEditor);
@@ -1521,6 +1535,30 @@ it("/fork in an embedded side chat forks from its last completed response", asyn
   expect(readComposerDraftPrompt(sideChatRef)).toBe("");
 });
 
+it("opens only the new prompt while the server is still acknowledging a send", async () => {
+  await page.viewport(1240, 860);
+  const thread = threadWithHistory("follow-send", 16);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    holdCommand: (command) => command.type === "message.dispatch",
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const previous = page.getByRole("button", { name: /follow-send: question 15/ });
+  await expect.element(previous).toBeVisible();
+  await previous.click();
+  await expect.element(previous).toHaveAttribute("aria-expanded", "true");
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await insertText("Check the sidebar on narrow screens");
+  await userEvent.keyboard("{Enter}");
+  const sent = page.getByRole("button", { name: /Check the sidebar on narrow screens/ });
+  await expect.element(sent).toHaveAttribute("aria-expanded", "true");
+  await expect.element(previous).toHaveAttribute("aria-expanded", "false");
+  await expect.element(sent).toBeInViewport();
+  await sent.click();
+  await expect.element(sent).toHaveAttribute("aria-expanded", "false");
+  await rejectPendingCommand("Send cancelled");
+});
+
 it("a model picked for an existing thread reaches the server before any message is sent", async () => {
   const stored = {
     instanceId: ProviderInstanceId.make("codex"),
@@ -1534,7 +1572,7 @@ it("a model picked for an existing thread reaches the server before any message 
   };
   using _environment = installFakeEnvironment([thread, aliasThread], { acceptCommands: true });
   await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText("Answer 0 for thread-model-pick.")).toBeVisible();
+  await expect.element(page.getByText("thread-model-pick: question 0")).toBeVisible();
 
   const modelSets = () =>
     dispatchedCommands().filter((command) => command.type === "thread.model-selection.set");
@@ -1553,7 +1591,7 @@ it("a model picked for an existing thread reaches the server before any message 
   // A thread stored under an alias keeps its options when its canonical model is picked.
   await userEvent.keyboard("{Escape}");
   await app.router.navigate({ href: `/${ENVIRONMENT_ID}/${aliasThread.id}` });
-  await expect.element(page.getByText("Answer 0 for thread-model-alias.")).toBeVisible();
+  await expect.element(page.getByText("thread-model-alias: question 0")).toBeVisible();
   await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
   await page.getByRole("option", { name: /GPT-5\.4/ }).click();
   await vi.waitFor(() =>
@@ -1604,7 +1642,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
     providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 2`)).toBeVisible();
   const compactAndSend = page.getByRole("button", { name: "Compact and send" });
   await expect.element(compactAndSend).toBeVisible();
 
@@ -1760,6 +1798,7 @@ it("a tool call's start and finish reach the timeline without rendering the chat
   command("warm-up", 2, "running");
   command("warm-up", 2, "completed");
   await vi.waitFor(() => expect(delivered()).toContainEqual(["warm-up", "completed"]));
+  await page.getByRole("button", { name: /tools: question 0/ }).click();
   const renders = vi.mocked(deriveTimelineWorking);
   renders.mockClear();
 
@@ -1782,7 +1821,7 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   using _environment = installFakeEnvironment([thread]);
   await page.viewport(700, 800);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
   if (!trigger) throw new Error("composer model picker trigger missing");
   await userEvent.click(trigger);

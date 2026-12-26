@@ -1202,7 +1202,8 @@ describe("V2 history materialization", () => {
           threadId,
           cursor,
         );
-        assert.deepEqual(page, {
+        const { runs: _, ...timeline } = page;
+        assert.deepEqual(timeline, {
           snapshotSequence: snapshot.snapshotSequence,
           ...selectHistoryPageFromCursor({
             items: rows,

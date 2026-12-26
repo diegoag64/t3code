@@ -210,6 +210,12 @@ describe("orchestration V2 wire projection", () => {
     expect(projectTurnItemForDetail(item)).toMatchObject({
       output: { content: [{ type: "image", mimeType: "image/png" }] },
     });
+    const compact = projectTurnItemForWire(item);
+    expect(compact).toMatchObject({ outputImageCount: 1, outputOmitted: true });
+    expect(JSON.stringify(compact)).not.toContain(data);
+    expect(projectTurnItemForWire({ ...item, viewedImagePath: "screen.png" })).not.toHaveProperty(
+      "outputImageCount",
+    );
     expect(item.output.content[0]?.source.data).toBe(data);
 
     const t3McpApp = {

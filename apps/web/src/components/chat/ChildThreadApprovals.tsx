@@ -16,9 +16,11 @@ import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { cn } from "~/lib/utils";
 import { ApprovalText } from "./ApprovalText";
 import { InlineButton } from "../ui/button";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
+import { dockedCardClassName } from "./ComposerSurface";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 
 function ChildApproval({
@@ -110,15 +112,24 @@ function ChildApproval({
 
 export function ChildThreadApprovals({
   threadRef,
+  docked = false,
   onOpenThread,
 }: {
   threadRef: ScopedThreadRef | null;
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+  docked?: boolean;
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
   if (approvals.length === 0) return null;
   return (
-    <div className="mb-2 flex max-h-80 flex-col gap-2 overflow-auto">
+    <div
+      className={cn(
+        "flex max-h-80 flex-col gap-2 overflow-auto",
+        docked
+          ? ["border-x border-border bg-(--prompt-surface) px-3 pb-3", dockedCardClassName]
+          : "mb-2",
+      )}
+    >
       {approvals.map((entry) => (
         <ChildApproval
           key={JSON.stringify([

@@ -17,6 +17,7 @@ import type { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrati
 import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import {
+  isSteerMessage,
   resolveUserMessageDelivery,
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
@@ -99,6 +100,7 @@ import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
 import { useTallEnoughToFold } from "./useTallEnoughToFold";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import {
+  ActivityIconSlot,
   MESSAGE_HEADING_LEVEL,
   MessageAuthorHeading,
   OwnerMessageAuthorContext,
@@ -449,7 +451,7 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
         onOpenThread={ctx.onOpenThread}
       />
     ) : null;
-  return (
+  const content = (
     <>
       {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}
       {specialRow ? (
@@ -464,6 +466,16 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
       )}
     </>
   );
+  if (!row.promptPart || row.promptTurn?.titleIsPrompt) return content;
+  if (row.promptSteer)
+    return (
+      <div className="px-4 pb-3">
+        <div className="rounded-lg bg-primary/8 py-2 ps-10 pe-3.5 dark:bg-primary/15">
+          {content}
+        </div>
+      </div>
+    );
+  return <div className="px-4 pb-3">{content}</div>;
 }
 
 /**
@@ -529,7 +541,8 @@ function AutomationMessageRow({
 }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
+  const [open, setExpanded] = useState(false);
+  const expanded = !!row.promptPart || open;
   const revealRef = findRevealRef(() => setExpanded(true));
   const { text, scheduledTaskId } = resolveUserMessagePresentation(row.message);
   const summary =
@@ -554,21 +567,28 @@ function AutomationMessageRow({
         data-user-message-bubble=""
       >
         <MessageAuthorHeading>{gt`Automation`}</MessageAuthorHeading>
-        <FoldedMessageHeader
-          icon={CalendarClockIcon}
-          label={gt`Automation`}
-          fitLabel
-          summary={summary}
-          expanded={expanded}
-          onToggle={() => setExpanded((value) => !value)}
-        />
+        {row.promptPart ? (
+          <div className="truncate px-3 py-2 text-xs font-medium">{summary}</div>
+        ) : (
+          <FoldedMessageHeader
+            icon={CalendarClockIcon}
+            label={gt`Automation`}
+            fitLabel
+            summary={summary}
+            expanded={expanded}
+            onToggle={() => setExpanded((value) => !value)}
+          />
+        )}
         {bodyMounted ? (
           <div className={FOLDED_BODY_CLIP_CLASS_NAME}>
             {/* `beforematch` does not bubble, so the reveal listener sits on the hidden fold itself. */}
             <div
               ref={revealRef}
               hidden={!expanded}
-              className={cn("px-3 pb-3", !ctx.findActive && "max-h-96 overflow-auto")}
+              className={cn(
+                "px-3 pb-3",
+                !row.promptPart && !ctx.findActive && "max-h-96 overflow-auto",
+              )}
               data-thread-find-text="true"
             >
               <UserMessageBody text={text} skills={ctx.skills} markdownCwd={ctx.markdownCwd} />
@@ -589,11 +609,13 @@ function AutomationMessageRow({
                 <T>Open automation</T>
               </Link>
             ) : null}
-            <TimelineRowTimestamp
-              createdAt={row.message.createdAt}
-              timestampFormat={ctx.timestampFormat}
-              alwaysVisible
-            />
+            {!row.promptPart && (
+              <TimelineRowTimestamp
+                createdAt={row.message.createdAt}
+                timestampFormat={ctx.timestampFormat}
+                alwaysVisible
+              />
+            )}
             <div className="flex items-center gap-0.5">
               {typeof revertTurnCount === "number" && (
                 <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
@@ -749,12 +771,13 @@ function UserTimelineRow({
     use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
   const author = userMessage.attribution === "t3code" ? "T3 Code" : ownerAuthor;
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
-  const folded = userMessage.attribution === "agent";
+  const fromAgent = userMessage.attribution === "agent";
+  const folded = fromAgent && !row.promptPart;
   const [expanded, setExpanded] = useState(false);
   const revealFoldRef = findRevealRef(() => setExpanded(true));
   const canOpenThreads = use(SideThreadsOpenContext);
   const senderTitle =
-    useThreadTitle(folded && canOpenThreads ? senderRef : null, ctx.activeThreadEnvironmentId) ||
+    useThreadTitle(fromAgent && canOpenThreads ? senderRef : null, ctx.activeThreadEnvironmentId) ||
     sender?.title?.trim();
   const senderLabel =
     senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
@@ -823,10 +846,14 @@ function UserTimelineRow({
     userVideos.length === 0 &&
     regularImages.length > 1 &&
     regularImages.every((image) => image.source?.kind !== "snap-shot");
+  // A prompt card reads from its leading edge and has no bubble for attachments to join.
+  const inCard = Boolean(row.promptTurn || row.promptSteer);
+  const cardAttachmentsClassName =
+    inCard && cn("max-w-full basis-full justify-start", row.promptSteer ? "mt-1 mb-2" : "mb-1");
   // Corners that touch the bubble or a neighbouring message tighten, like the bubble's.
   const mediaCornerClassName = cn(
-    row.groupedWithPrevious && "rounded-tr-md",
-    (mediaAboveText || row.groupedWithNext) && "rounded-br-md",
+    !inCard && row.groupedWithPrevious && "rounded-tr-md",
+    !inCard && (mediaAboveText || row.groupedWithNext) && "rounded-br-md",
   );
   // Files sent without words show as cards, not as a bubble around a name chip.
   const fileCardsOnly =
@@ -1008,7 +1035,7 @@ function UserTimelineRow({
           !standaloneMedia
             ? "mb-2 max-w-[210px] grid-cols-2 gap-2"
             : loneImage
-              ? "max-w-full"
+              ? cn("max-w-full", inCard && "w-fit")
               : loneVideo
                 ? "block min-w-0 max-w-full"
                 : collage
@@ -1036,7 +1063,8 @@ function UserTimelineRow({
                     standaloneMedia
                       ? cn(
                           MEDIA_EDGE_CLASS_NAME,
-                          "min-h-16 justify-self-end overflow-hidden rounded-2xl",
+                          "min-h-16 overflow-hidden rounded-2xl",
+                          inCard ? "justify-self-start" : "justify-self-end",
                           loneImage && mediaCornerClassName,
                         )
                       : SNAP_SHOT_ATTACHMENT_FRAME_CLASS,
@@ -1126,7 +1154,8 @@ function UserTimelineRow({
 
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
-  const floatActions = row.groupedWithNext === true && !coarsePointer;
+  const inlineActions = inCard && !note;
+  const floatActions = !inCard && row.groupedWithNext === true && !coarsePointer;
   const messageActions = (
     <div
       className={cn(
@@ -1134,18 +1163,20 @@ function UserTimelineRow({
         floatActions ? "flex-wrap" : "shrink-0",
       )}
     >
-      <SharedTooltipTrigger
-        render={<p className="text-muted-foreground text-xs tabular-nums" />}
-        label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
-      >
-        {formatDayAwareTimestamp(
-          row.message.createdAt,
-          ctx.timestampFormat,
-          undefined,
-          undefined,
-          m,
-        )}
-      </SharedTooltipTrigger>
+      {!row.promptPart && (
+        <SharedTooltipTrigger
+          render={<p className="text-muted-foreground text-xs tabular-nums" />}
+          label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
+        >
+          {formatDayAwareTimestamp(
+            row.message.createdAt,
+            ctx.timestampFormat,
+            undefined,
+            undefined,
+            m,
+          )}
+        </SharedTooltipTrigger>
+      )}
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
         {typeof revertTurnCount === "number" && (
           <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
@@ -1174,12 +1205,27 @@ function UserTimelineRow({
       </div>
     </div>
   );
+  if (row.promptTurn?.titleIsPrompt) {
+    return (
+      <>
+        <MessageAuthorHeading>{fromAgent ? senderLabel : author}</MessageAuthorHeading>
+        <div className="relative">
+          <div className="absolute end-3 bottom-2 flex items-center opacity-0 group-hover/prompt-row:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+            {messageActions}
+          </div>
+        </div>
+        {note}
+        <UserMessageDeliveryMarker row={row} />
+      </>
+    );
+  }
   const footerActions =
     !folded || expanded ? (
       <div
         className={cn(
           "flex justify-end",
           note ? "max-w-full shrink-0" : "w-full max-w-[80%] pe-1",
+          inlineActions && "ms-auto w-auto pe-0",
           floatActions && "@min-[37rem]:hidden",
           ACTIONS_REVEAL_CLASS_NAME,
         )}
@@ -1189,8 +1235,13 @@ function UserTimelineRow({
     ) : null;
   return (
     <div
-      className="group @container flex flex-col items-end gap-1"
-      data-user-message-attribution={folded ? "agent" : undefined}
+      className={cn(
+        "group @container flex flex-col items-end gap-1",
+        row.promptSteer && "items-start gap-0",
+        inlineActions && "flex-row flex-wrap items-start gap-x-2",
+        inlineActions && row.promptTurn && !mediaAboveText && !filesAboveText && "flex-nowrap",
+      )}
+      data-user-message-attribution={fromAgent ? "agent" : undefined}
     >
       {userMessage.attribution === "t3code" ? (
         <p
@@ -1208,7 +1259,7 @@ function UserTimelineRow({
       ) : null}
       <UserMessageDeliveryMarker row={row} />
       {mediaAboveText ? (
-        <div className="flex max-w-[80%] justify-end">
+        <div className={cn("flex max-w-[80%] justify-end", cardAttachmentsClassName)}>
           {/* The heading leads the media so screen readers reach it before the images. */}
           <MessageAuthorHeading>{author}</MessageAuthorHeading>
           {mediaBlock}
@@ -1216,14 +1267,18 @@ function UserTimelineRow({
       ) : null}
       {filesAboveText ? (
         <div
-          className="flex max-w-[80%] flex-col items-end gap-1"
+          className={cn(
+            "flex max-w-[80%] flex-col items-end gap-1",
+            cardAttachmentsClassName,
+            inCard && "items-start",
+          )}
           onCopyCapture={onBodyCopyCapture}
         >
           {mediaAboveText ? null : <MessageAuthorHeading>{author}</MessageAuthorHeading>}
           <UserFileCards
             files={otherUserFiles}
             copyMarkdownFor={fileCopyMarkdown}
-            lastCardClassName="rounded-br-md"
+            lastCardClassName={inCard ? undefined : "rounded-br-md"}
           />
         </div>
       ) : null}
@@ -1238,19 +1293,25 @@ function UserTimelineRow({
             : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
           !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
           folded && expanded && "w-full",
+          inCard && "w-full max-w-full bg-transparent p-0 text-card-foreground",
+          inlineActions && "w-auto flex-1",
+          row.promptSteer && (mediaOnly || fileCardsOnly) && "mt-1",
         )}
         data-user-message-bubble=""
       >
         {/* Outside the fold so a collapsed message still has a heading to navigate to. */}
         {mediaAboveText || filesAboveText ? null : (
           <MessageAuthorHeading>
-            {folded
+            {fromAgent
               ? senderLabel
               : userMessage.guestName === undefined
                 ? author
                 : gt`${{ name: userMessage.guestName }} (guest)`}
           </MessageAuthorHeading>
         )}
+        {fromAgent && row.promptPart && senderTitle ? (
+          <div className="mb-1 text-xs font-medium">{senderTitle}</div>
+        ) : null}
         {folded ? (
           <FoldedMessageHeader
             icon={MessagesSquareIcon}
@@ -1275,7 +1336,7 @@ function UserTimelineRow({
               dir={markdownProseDirection(resolvedContext.text)}
               className={cn(
                 folded && "px-3 pb-3",
-                folded && !ctx.findActive && "max-h-96 overflow-auto",
+                folded && !row.promptPart && !ctx.findActive && "max-h-96 overflow-auto",
               )}
             >
               {!mediaAboveText && mediaBlock}
@@ -1305,7 +1366,10 @@ function UserTimelineRow({
                 </div>
               ) : null}
               {fileCardsOnly ? (
-                <div className="flex flex-col items-end gap-1" onCopyCapture={onBodyCopyCapture}>
+                <div
+                  className={cn("flex flex-col gap-1", inCard ? "items-start" : "items-end")}
+                  onCopyCapture={onBodyCopyCapture}
+                >
                   <UserFileCards files={otherUserFiles} copyMarkdownFor={fileCopyMarkdown} />
                 </div>
               ) : null}
@@ -1407,7 +1471,7 @@ function UserTimelineRow({
                     renderContextReference={renderContextReference}
                     skills={ctx.skills}
                     markdownCwd={ctx.markdownCwd}
-                    collapsible={!folded}
+                    collapsible={!folded && !row.promptTurn && !row.promptSteer}
                   />
                 </div>
               )}
@@ -1443,7 +1507,8 @@ const ACTIONS_REVEAL_CLASS_NAME =
 
 function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const gt = useGT();
-  const intent = row.message.inputIntent;
+  const intent =
+    row.promptSteer && !isSteerMessage(row.message) ? "steer" : row.message.inputIntent;
   const delivery = resolveUserMessageDelivery({
     intent,
     status: row.projectedItem?.item.status,
@@ -1463,7 +1528,12 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
   if (!delivery.isSteer) return <div className={className}>{problem}</div>;
   return (
     <SharedTooltipTrigger
-      render={<div className={className} data-user-message-intent={intent} />}
+      render={
+        <div
+          className={cn(className, row.promptSteer && "w-full")}
+          data-user-message-intent={intent}
+        />
+      }
       label={
         unread
           ? gt`Waiting for the agent to read this. It reads steers between steps, after a running command finishes.`
@@ -1476,7 +1546,9 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
                 : gt`Steered the active turn`
       }
     >
-      <Redo2Icon aria-hidden="true" className="size-3" />
+      <ActivityIconSlot>
+        <Redo2Icon className="text-primary" />
+      </ActivityIconSlot>
       {unread
         ? gt`Steer · waiting to be read`
         : gt({ context: "noun, a message that steers the running turn" })`Steer`}

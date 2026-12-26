@@ -196,6 +196,20 @@ export function resolveUserMessagePresentation(message: {
   };
 }
 
+export function isSteerMessage(
+  message:
+    | {
+        readonly role: string;
+        readonly inputIntent?: OrchestrationV2UserMessageInputIntent | undefined;
+      }
+    | undefined,
+) {
+  return (
+    message?.role === "user" &&
+    (message.inputIntent === "steer" || message.inputIntent === "promoted_queued_to_steer")
+  );
+}
+
 type GroupableUserMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent;
 };
@@ -229,11 +243,10 @@ export function resolveUserMessageGrouping(
 ) {
   const isOwnMessage = (value: GroupableUserMessage | undefined) =>
     value?.role === "user" && resolveUserMessagePresentation(value).attribution === null;
-  const isSteer = (value: GroupableUserMessage | undefined) => isSteerIntent(value?.inputIntent);
   const groupedWithPrevious = isOwnMessage(message) && isOwnMessage(previous);
   return {
     groupedWithPrevious,
     groupedWithNext: isOwnMessage(message) && isOwnMessage(next),
-    continuesSteer: groupedWithPrevious && isSteer(message) && isSteer(previous),
+    continuesSteer: groupedWithPrevious && isSteerMessage(message) && isSteerMessage(previous),
   };
 }

@@ -52,6 +52,7 @@ vi.mock("../platform/native.ts", () => ({
     removeCacheFiles,
   }),
 }));
+vi.mock("./server.ts", () => ({ serverEnvironment: {} }));
 vi.mock("./registry.ts", () => ({ appAtomRegistry: AtomRegistry.make() }));
 
 const savedNewChat = (text: string, id: string) => ({

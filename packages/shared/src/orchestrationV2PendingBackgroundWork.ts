@@ -3,6 +3,7 @@ import {
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
   isOrchestrationV2WorkActive,
@@ -94,6 +95,23 @@ export function backgroundWorkHoldsCompletion(
 ): boolean {
   return tasks.some(
     (task) => task.awaited === true || backgroundWorkKindHoldsCompletion(task.kind),
+  );
+}
+
+/** Background work the agent waits on; a dev server or another provider's leftovers are not. */
+export function awaitedBackgroundTasks(projection: {
+  readonly thread: Pick<OrchestrationV2ThreadProjection["thread"], "activeProviderThreadId">;
+  readonly providerThreads: ReadonlyArray<
+    Pick<OrchestrationV2ProviderThread, "id" | "pendingBackgroundTasks">
+  >;
+}): ReadonlyArray<PendingBackgroundWorkTask> {
+  const active = projection.thread.activeProviderThreadId;
+  return projection.providerThreads.flatMap((thread) =>
+    active !== null && thread.id !== active
+      ? []
+      : (thread.pendingBackgroundTasks ?? []).filter((task) =>
+          backgroundWorkHoldsCompletion([task]),
+        ),
   );
 }
 

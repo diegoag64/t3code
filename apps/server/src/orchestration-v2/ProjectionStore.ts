@@ -128,6 +128,7 @@ import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import {
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
+  toolOutputImageBlocks,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
@@ -3076,7 +3077,7 @@ function shellFromState(input: {
   };
 }
 
-// Dynamic tool output the client renders inline (HTML, MCP apps, viewed images, delegated
+// Dynamic tool output the client renders inline (HTML, MCP apps, viewed and returned images, delegated
 // tasks, messages sent to the user, Home Screen widgets), so its work group never defers. Mirrors the LIKE backfill
 // in migration 095, where a tool name counts anywhere after the first toolName. Searching from
 // that first one once avoids rescanning the payload for every nested toolName.
@@ -4328,7 +4329,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   event.payload.type === "dynamic_tool" &&
                   // Code Mode widgets are `execute` items, which only the output names.
                   (isInlineWorkOutput(payloadJson) ||
-                    homeWidgetIdFromToolItem(event.payload) !== undefined)
+                    homeWidgetIdFromToolItem(event.payload) !== undefined ||
+                    (typeof event.payload.output === "object" &&
+                      event.payload.output !== null &&
+                      toolOutputImageBlocks(event.payload.output).length > 0))
                     ? 1
                     : 0
                 }
@@ -12510,7 +12514,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             const rows = conversationOnly
               ? pageItems.filter((row) => isConversationHistoryItem(row.item))
               : pageItems;
-            // A bounded snapshot keeps only recent or active subagents.
+            // A bounded snapshot keeps only the runs and subagents its own rows name.
+            const runIds = new Set(
+              rows.flatMap(({ sourceThreadId, item }) =>
+                item.runId !== null && sourceThreadId === threadId ? [item.runId] : [],
+              ),
+            );
+            const runs =
+              runIds.size === 0
+                ? []
+                : yield* sql<PayloadRow>`
+            SELECT payload_json FROM orchestration_v2_projection_runs
+            WHERE run_id IN (SELECT value FROM json_each(${encodeIdList([...runIds])}))
+              AND +thread_id = ${threadId}
+            ORDER BY +ordinal ASC
+          `.pipe(Effect.flatMap(decodeRows(decodeRunPayload, threadId)));
             const subagentIds = rows.flatMap(({ sourceThreadId, item }) =>
               item.type === "subagent" && sourceThreadId === threadId ? [item.subagentId] : [],
             );
@@ -12555,6 +12573,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               hasMoreHistory,
               ...(hasEarlierUserMessage === true ? { hasEarlierUserMessage: true as const } : {}),
               ...(isDeferredTurnWork ? { deferredTurn: true as const } : {}),
+              ...(runs.length === 0 ? {} : { runs }),
               ...(subagents.length === 0 ? {} : { subagents }),
               ...(messages.length === 0 ? {} : { messages }),
             };

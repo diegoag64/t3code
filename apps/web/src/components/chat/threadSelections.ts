@@ -25,7 +25,11 @@ import { hasThreadStartCheckpoint } from "../ChatView.logic";
 
 type Rows = ReadonlyArray<ThreadStructureVisibleTurnItem>;
 
-function deriveRunState(structure: ThreadStructure | null, providers: ProviderDrivers | undefined) {
+function deriveRunState(
+  structure: ThreadStructure | null,
+  providers: ProviderDrivers | undefined,
+  failedRunResume = false,
+) {
   if (structure === null) return null;
   const runtime = deriveThreadStructureRuntime(structure);
   return {
@@ -34,7 +38,7 @@ function deriveRunState(structure: ThreadStructure | null, providers: ProviderDr
     runtime,
     runlessWorkStartedAt: deriveRunlessWorkStartedAt(structure),
     providerSubagentStatus: deriveProviderSubagentStatus(structure),
-    resumableRunId: deriveResumableRunId(structure, runtime),
+    resumableRunId: deriveResumableRunId(structure, runtime, failedRunResume),
   };
 }
 
@@ -43,14 +47,19 @@ type RunStateSelector = (structure: ThreadStructure | null) => ReturnType<typeof
 const selectRunStateWithoutProviders: RunStateSelector = (structure) =>
   deriveRunState(structure, undefined);
 const runStateSelectors = new WeakMap<ProviderDrivers, RunStateSelector>();
+const resumableRunStateSelectors = new WeakMap<ProviderDrivers, RunStateSelector>();
 
 /** One selector per provider list, so the list's identity decides when the value is re-read. */
-export function runStateSelector(providers: ProviderDrivers | undefined): RunStateSelector {
+export function runStateSelector(
+  providers: ProviderDrivers | undefined,
+  failedRunResume = false,
+): RunStateSelector {
   if (providers === undefined) return selectRunStateWithoutProviders;
-  let select = runStateSelectors.get(providers);
+  const cache = failedRunResume ? resumableRunStateSelectors : runStateSelectors;
+  let select = cache.get(providers);
   if (select === undefined) {
-    select = (structure) => deriveRunState(structure, providers);
-    runStateSelectors.set(providers, select);
+    select = (structure) => deriveRunState(structure, providers, failedRunResume);
+    cache.set(providers, select);
   }
   return select;
 }

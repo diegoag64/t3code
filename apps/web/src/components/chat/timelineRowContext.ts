@@ -62,6 +62,7 @@ export interface TimelineRowSharedState {
   timestampFormat: TimestampFormat;
   routeThreadKey: string;
   threadRef: ScopedThreadRef | null;
+  promptDiffReadOnly?: boolean;
   readAloudEnabled: boolean;
   markdownCwd: string | undefined;
   resolvedTheme: "light" | "dark";
@@ -101,6 +102,12 @@ export interface TimelineRowSharedState {
   onForkFromRun:
     | ((input: { readonly sourceThreadId: ThreadId; readonly runId: RunId }) => Promise<void>)
     | undefined;
+  onTogglePrompt: (id: string) => void;
+  /** Scrolls to the header of the prompt that holds this row. */
+  onPromptTop: (rowId: string) => void;
+  resumableRunId: RunId | null;
+  /** Continues the resumable run. Null while a send or resume is under way. */
+  onResumeRun: (() => void) | null;
   onToggleTurnFold: (runId: RunId) => void;
   onToggleAttemptFold: (attemptId: RunAttemptId) => void;
   onFileOpen: (attachment: ChatFileAttachment) => void;

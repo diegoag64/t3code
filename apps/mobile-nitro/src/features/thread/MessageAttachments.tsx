@@ -191,6 +191,8 @@ export function UserMessageMedia(props: {
   readonly threadRef: ScopedThreadRef;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly maxWidth: number;
+  /** In a prompt card, which reads from its leading edge. */
+  readonly leading?: boolean;
 }) {
   const theme = useTheme();
   const views = useState<ThumbnailViews>(() => new Map())[0];
@@ -246,7 +248,7 @@ export function UserMessageMedia(props: {
   }
 
   return (
-    <View layout={{ alignItems: "flex-end", gap: 8 }}>
+    <View layout={{ alignItems: props.leading ? "flex-start" : "flex-end", gap: 8 }}>
       {attachments.map((attachment) =>
         isImageAttachment(attachment) ? (
           <View

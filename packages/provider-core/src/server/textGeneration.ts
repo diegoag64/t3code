@@ -63,6 +63,7 @@ export interface BranchNameGenerationResult {
 }
 
 export interface ThreadTitleGenerationInput {
+  previousReply?: string | undefined;
   linkedContext?: string | undefined;
   cwd: string;
   message: string;

@@ -1,3 +1,9 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  createPromptTitleBackfill,
+  promptBackfillLabels,
+  promptTitlesLabel,
+} from "@t3tools/client-runtime/state/prompt-title-backfill";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
@@ -21,7 +27,8 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { AppText as Text } from "../../components/ui/AppText";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
-import { useRef, useState } from "react";
+import * as Equal from "effect/Equal";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -32,6 +39,7 @@ import {
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
+import { QuickslotsSection } from "./components/QuickslotsSection";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -429,6 +437,34 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   </SettingsSection>
                 )}
+                {projectSelected ? null : (
+                  <QuickslotsSection
+                    slots={reference.settings.quickslots}
+                    environmentId={reference.environment.environmentId}
+                    disabled={disabledFor("quickslots")}
+                    managedReason={managed("quickslots")}
+                    trailing={
+                      pendingWrites === 0 &&
+                      displayTargets.some(
+                        ({ settings }) =>
+                          !Equal.equals(settings.quickslots, reference.settings.quickslots),
+                      ) ? (
+                        <MixedValuesLabel projectSelected={projectSelected} />
+                      ) : null
+                    }
+                    onChange={(quickslots) => write({ quickslots })}
+                  />
+                )}
+                {!projectSelected &&
+                  targets.map(({ environment }) =>
+                    environment.serverConfig.environment.capabilities.promptTitleBackfill ? (
+                      <PromptTitles
+                        key={environment.environmentId}
+                        environmentId={environment.environmentId}
+                        label={environment.label}
+                      />
+                    ) : null,
+                  )}
                 <SettingsSection title={gt`Preview browser`}>
                   <SettingsSwitchRow
                     icon="globe"
@@ -850,3 +886,40 @@ function ManagedPolicyNotice(props: { readonly targets: readonly ScopedMobileSet
     </Text>
   );
 }
+
+function PromptTitles({ environmentId, label }: { environmentId: EnvironmentId; label: string }) {
+  const m = useMessages();
+  const allowed = useAtomValue(serverEnvironment.promptTitleBackfill.permissionAtom(environmentId));
+  const send = useAtomCommand(serverEnvironment.promptTitleBackfill, { reportFailure: false });
+  const [controller] = useState(() =>
+    createPromptTitleBackfill((input) => send({ environmentId, input })),
+  );
+  const view = useSyncExternalStore(
+    allowed ? controller.subscribe : disabledSubscription,
+    controller.getSnapshot,
+  );
+  const info = promptBackfillLabels(view, m);
+  if (!allowed) return null;
+  const title = m(promptTitlesLabel) + " · " + label;
+  return (
+    <SettingsSection title={title}>
+      <SettingsRow
+        icon="text.bubble"
+        label={info.label}
+        value={info.description}
+        valuePosition="below"
+        disabled={info.disabled}
+        onPress={() => void controller.run(info.action)}
+      />
+      {info.cancel && (
+        <SettingsRow
+          icon="xmark.circle"
+          label={info.cancel}
+          disabled={info.disabled}
+          onPress={() => void controller.run("cancel")}
+        />
+      )}
+    </SettingsSection>
+  );
+}
+const disabledSubscription = () => () => {};

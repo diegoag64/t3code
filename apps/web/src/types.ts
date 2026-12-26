@@ -1,3 +1,4 @@
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { imageMimeType } from "@t3tools/shared/image";
 import type {
   MessageId,
@@ -97,6 +98,9 @@ export interface ChatMessage {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent | undefined;
+  /** Only on a message the server has not echoed yet. */
+  readonly freshContext?: boolean;
+  readonly providerInstanceId?: ProviderInstanceId;
 }
 
 export interface ProposedPlan {

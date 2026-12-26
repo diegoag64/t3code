@@ -18,6 +18,7 @@ import * as CodexTextGeneration from "../../apps/server/src/textGeneration/Codex
 import { threadTitleEvaluationCases } from "./cases.ts";
 import {
   formatThreadTitleContext,
+  promptTitleReply,
   type ThreadTitleMessage,
 } from "@t3tools/provider-core/server/threadTitleContext";
 import * as ThreadTitleLinks from "../../apps/server/src/textGeneration/ThreadTitleLinks.ts";
@@ -106,6 +107,9 @@ await Effect.runPromise(
           message,
           ...("projectTitle" in fixture ? { projectTitle: fixture.projectTitle } : {}),
           ...("instructions" in fixture ? { instructions: fixture.instructions } : {}),
+          ...(values.initial && "previousReply" in fixture && fixture.previousReply
+            ? { previousReply: promptTitleReply(fixture.previousReply) }
+            : {}),
           previousTitle: values.initial ? undefined : fixture.previousTitle,
           attachments,
           linkedContext,

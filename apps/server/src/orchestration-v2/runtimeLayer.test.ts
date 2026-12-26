@@ -2138,6 +2138,116 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
+  const createDelegatingParent = Effect.fnUntraced(function* (parentThreadId: ThreadId) {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make(`${parentThreadId}:create`),
+      threadId: parentThreadId,
+      projectId: ProjectId.make("runtime-delegation-project"),
+      title: parentThreadId,
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: process.cwd(),
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make(`${parentThreadId}:first`),
+      threadId: parentThreadId,
+      messageId: MessageId.make(`${parentThreadId}:first`),
+      text: "Delegate the research.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+    });
+    const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+    yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: CommandId.make(`${parentThreadId}:delegate`),
+      parentThreadId,
+      parentRunId: parentRun.id,
+      parentNodeId: parentRun.rootNodeId!,
+      task: "Research the sources.",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      completionWake: "settled_only",
+    });
+    return parentRun;
+  });
+
+  it.effect("titles a queued prompt when it starts, as its subagent still works", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const parentThreadId = ThreadId.make("parent-queue");
+      const now = yield* DateTime.now;
+      const parentRun = yield* createDelegatingParent(parentThreadId);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${parentThreadId}:next`),
+        createdBy: "user",
+        creationSource: "web",
+        threadId: parentThreadId,
+        messageId: MessageId.make(`${parentThreadId}:next`),
+        text: "Follow up.",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const queued = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.find(
+        (run) => run.status === "queued",
+      );
+      assert.isDefined(queued);
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      assert.isTrue(
+        Option.isNone(yield* outbox.get(`effect:${parentThreadId}:next:thread-title.generate`)),
+      );
+      const started = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.id === queued.id &&
+            event.payload.status !== "queued",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* eventSink.write({
+        commandId: CommandId.make(`${parentThreadId}:reply`),
+        events: [
+          {
+            id: EventId.make(`${parentThreadId}:reply`),
+            type: "run.updated",
+            threadId: parentThreadId,
+            runId: parentRun.id,
+            occurredAt: now,
+            payload: { ...parentRun, status: "completed", startedAt: now, completedAt: now },
+          },
+        ],
+      });
+      yield* Fiber.join(started);
+      const final = yield* orchestrator.getThreadProjection(parentThreadId);
+      const run = final.runs.find((candidate) => candidate.id === queued.id);
+      assert.equal(run?.status, "starting");
+      assert.equal(run?.sentDuringWorkOfRunId, parentRun.id);
+      const titleJob = yield* outbox.get(
+        `effect:command:system:start-queued:${queued.id}:thread-title.generate`,
+      );
+      assert.deepEqual(Option.getOrThrow(titleJob).request, {
+        type: "thread-title.generate",
+        kind: { type: "initial", promptOnly: true, messageId: queued.userMessageId },
+      });
+    }),
+  );
+
   // regression: one coordinator's busy lock held up every other coordinator's question wake
   it.effect("wakes an idle coordinator for its task's question while another's lock is busy", () =>
     Effect.gen(function* () {
@@ -2146,46 +2256,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const now = yield* DateTime.now;
       const delegate = Effect.fnUntraced(function* (parentThreadId: ThreadId) {
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          createdBy: "user",
-          creationSource: "web",
-          commandId: CommandId.make(`${parentThreadId}:create`),
-          threadId: parentThreadId,
-          projectId: ProjectId.make("runtime-question-wake-project"),
-          title: parentThreadId,
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: process.cwd(),
-        });
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          createdBy: "user",
-          creationSource: "web",
-          commandId: CommandId.make(`${parentThreadId}:first`),
-          threadId: parentThreadId,
-          messageId: MessageId.make(`${parentThreadId}:first`),
-          text: "Delegate the research.",
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-        });
-        const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
-        yield* orchestrator.dispatch({
-          type: "delegated_task.request",
-          createdBy: "agent",
-          creationSource: "mcp",
-          commandId: CommandId.make(`${parentThreadId}:delegate`),
-          parentThreadId,
-          parentRunId: parentRun.id,
-          parentNodeId: parentRun.rootNodeId!,
-          task: "Research the sources.",
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          completionWake: "settled_only",
-        });
+        yield* createDelegatingParent(parentThreadId);
         const childThreadId = (yield* orchestrator.getThreadProjection(parentThreadId))
           .subagents[0]!.childThreadId!;
         const childRun = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!;

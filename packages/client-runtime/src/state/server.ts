@@ -2335,6 +2335,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:check-secret-source",
       tag: WS_METHODS.serverCheckSecretSource,
     }),
+    promptTitleBackfill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:prompt-title-backfill",
+      tag: WS_METHODS.serverPromptTitleBackfill,
+    }),
     listTextGeneratorModels: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:list-text-generator-models",
       tag: WS_METHODS.serverListTextGeneratorModels,
