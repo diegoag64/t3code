@@ -864,7 +864,7 @@ it("/fork from the command menu leaves a draft with an image alone, as sending /
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   using _uploads = acceptAttachmentUploads();
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
 
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
   await userEvent.click(editor);
@@ -1572,7 +1572,7 @@ it("a model picked for an existing thread reaches the server before any message 
   };
   using _environment = installFakeEnvironment([thread, aliasThread], { acceptCommands: true });
   await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText("Answer 0 for thread-model-pick.")).toBeVisible();
+  await expect.element(page.getByText("thread-model-pick: question 0")).toBeVisible();
 
   const modelSets = () =>
     dispatchedCommands().filter((command) => command.type === "thread.model-selection.set");
@@ -1591,7 +1591,7 @@ it("a model picked for an existing thread reaches the server before any message 
   // A thread stored under an alias keeps its options when its canonical model is picked.
   await userEvent.keyboard("{Escape}");
   await app.router.navigate({ href: `/${ENVIRONMENT_ID}/${aliasThread.id}` });
-  await expect.element(page.getByText("Answer 0 for thread-model-alias.")).toBeVisible();
+  await expect.element(page.getByText("thread-model-alias: question 0")).toBeVisible();
   await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
   await page.getByRole("option", { name: /GPT-5\.4/ }).click();
   await vi.waitFor(() =>
@@ -1642,7 +1642,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
     providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 2`)).toBeVisible();
   const compactAndSend = page.getByRole("button", { name: "Compact and send" });
   await expect.element(compactAndSend).toBeVisible();
 
@@ -1798,6 +1798,7 @@ it("a tool call's start and finish reach the timeline without rendering the chat
   command("warm-up", 2, "running");
   command("warm-up", 2, "completed");
   await vi.waitFor(() => expect(delivered()).toContainEqual(["warm-up", "completed"]));
+  await page.getByRole("button", { name: /tools: question 0/ }).click();
   const renders = vi.mocked(deriveTimelineWorking);
   renders.mockClear();
 
@@ -1820,7 +1821,7 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   using _environment = installFakeEnvironment([thread]);
   await page.viewport(700, 800);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
   const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
   if (!trigger) throw new Error("composer model picker trigger missing");
   await userEvent.click(trigger);
